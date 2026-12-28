@@ -54,7 +54,7 @@ namespace Korovai {
         }
         internal void Refresh() {
             if(source==null)return;
-            caption.Text="Запись   "+elapsed.Elapsed.ToString(@"mm\:ss");
+            caption.Text=elapsed.Elapsed.ToString(@"mm\:ss");
             for(int i=0;i<bars.Length;i++) {
                 var bar=bars[i];
                 double target=4+19*source.Level(i);
@@ -65,17 +65,19 @@ namespace Korovai {
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int n,int value);
         internal void Start(Microphone mic) {
             dismiss.Stop();
-            window.Width=216;
+            window.Width=130;
             var rect=SystemParameters.WorkArea;
             window.Left=rect.Left+(rect.Width-window.Width)/2;
             window.Top=rect.Bottom-76;
             foreach(var bar in bars)bar.Height=4;
             meter.Visibility=Visibility.Visible;
-            caption.Width=96;
-            source=mic; elapsed.Restart(); caption.Text="Запись   00:00"; window.Show(); timer.Start();
+            caption.Width=39;
+            source=mic; elapsed.Restart(); caption.Text="00:00"; window.Show(); timer.Start();
         }
         internal void Wait(string label) {
             timer.Stop(); source=null;
+            window.Left+=(window.Width-216)/2;
+            window.Width=216;
             meter.Visibility=Visibility.Collapsed;
             caption.Width=double.NaN;
             caption.Text=label;
@@ -148,8 +150,12 @@ namespace Korovai {
             panel=new Panel(settings);
             settingsWindow=new WindowInteropHelper(panel.Window).EnsureHandle();
             shortcut=new Shortcut(HwndSource.FromHwnd(settingsWindow),Toggle);
-            if(!shortcut.Bind(settings.Mods,settings.Key))
-                warning="Сочетание занято. Выберите другое.";
+            var keyError=shortcut.Bind(settings);
+            if(keyError!=null) {
+                warning=keyError;
+                if(settings.Smart)shortcut.Bind(settings.ForStyle(-1));
+            }
+            panel.TryMic=()=>Toggle(-2);
             panel.Apply=Apply;
             normal=Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
             recording=new Drawing.Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("record.ico"));
@@ -234,13 +240,14 @@ namespace Korovai {
         }
         string Apply(Settings next) {
             if(busy) return "Сначала завершите диктовку.";
-            if(!shortcut.Bind(next.Mods,next.Key)) return "Сочетание занято. Выберите другое.";
+            var keyError=shortcut.Bind(next);
+            if(keyError!=null)return keyError;
             bool changed=next.AutoStart!=settings.AutoStart;
             try {
                 if(changed) StartupEntry.Enabled=next.AutoStart;
                 next.Save();
             } catch {
-                shortcut.Bind(settings.Mods,settings.Key);
+                shortcut.Bind(settings);
                 if(changed) StartupEntry.Enabled=settings.AutoStart;
                 return "Настройки не сохранены. Проверьте доступ к автозапуску.";
             }
@@ -253,20 +260,28 @@ namespace Korovai {
         void Notify(string message) {
             if(!exiting) tray.ShowBalloonTip(3500,Title,message,Forms.ToolTipIcon.Info);
         }
-        async void Toggle() {
+        bool testingMic;
+        async void Toggle(int style) {
             if(exiting) return;
             if(mic!=null) {
+                if(style==-2 && !testingMic){panel.Status("Завершите запись горячей клавишей.");return;}
                 target=Shortcut.GetForegroundWindow(); focus=Shortcut.Focus();
-                field=settings.Paste && target!=settingsWindow ? Task.Run((Func<Shortcut.Field>)Shortcut.Field.Snapshot) : null;
+                field=!testingMic && settings.Paste && target!=settingsWindow ? Task.Run((Func<Shortcut.Field>)Shortcut.Field.Snapshot) : null;
                 mic.Stop.Set(); mic=null; sound.Dispose();
                 Play(stopTone);
-                tray.Icon=normal; indicator.Wait("Распознаю…"); return;
+                tray.Icon=normal;
+                if(testingMic)panel.Preview(null,"Распознаю…");else indicator.Wait("Распознаю…");
+                return;
             }
             if(busy) return;
             if(loading==null || loading.IsFaulted) {Notify("Модель недоступна. Перезапустите приложение.");return;}
             busy=true;
+            testingMic=style==-2;
+            var selected=settings.ForStyle(style);
             var capture=mic=new Microphone();
-            tray.Icon=recording; indicator.Start(capture);
+            tray.Icon=recording;
+            if(testingMic)panel.Preview(capture,"Говорите. Нажмите ещё раз для остановки.");
+            else indicator.Start(capture);
             string resultHint=null;
             try {
                 StartCue(capture);
@@ -297,11 +312,12 @@ namespace Korovai {
                 });
                 if(exiting) return;
                 if(raw.Length==0) {resultHint="Речь не распознана. Повторите фразу.";return;}
+                if(testingMic){resultHint=raw;return;}
                 string text=raw;
                 bool failed=false;
-                if(settings.Smart) {
+                if(selected.Smart) {
                     indicator.Wait("Редактирую…");
-                    try { text=await settings.Clean(raw); }
+                    try { text=await selected.Clean(raw); }
                     catch {failed=true;}
                 }
                 if(exiting) return;
@@ -318,10 +334,11 @@ namespace Korovai {
                 mic=null;field=null;capture.Stop.Dispose();
                 if(!exiting) {
                     tray.Icon=normal;
-                    if(resultHint==null) indicator.Hide();
+                    if(testingMic)panel.Preview(null,resultHint??"Проверка завершена.");
+                    else if(resultHint==null) indicator.Hide();
                     else indicator.Message(resultHint);
                 }
-                busy=false;
+                testingMic=false;busy=false;
                 Announce();
             }
         }

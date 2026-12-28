@@ -8,6 +8,7 @@
 #include <stdatomic.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 #import "Updates.h"
 #import "Playback.h"
 
@@ -51,6 +52,14 @@ static NSString *styleText(NSDictionary *preferences,NSUInteger index) {
 static NSString *letters=@" ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static unsigned codes[]={49,0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6};
 static unsigned modifiers[]={0x1800,0x1100,0x900,0x300,0x1300};
+static NSArray *defaultStyleKeys(void) {
+    // Code 0 means disabled. Control + Option and a physical letter by default.
+    return @[@3,@25,@23,@12,@11];
+}
+static NSArray *savedKeys(NSDictionary *prefs) {
+    NSArray *keys=prefs[@"styleKeys"];
+    return [keys isKindOfClass:[NSArray class]] && [keys count]==5 ? keys : defaultStyleKeys();
+}
 
 static void readEvents(const char *data) {
     if (!data || !strcmp(data,"[]")) return;
@@ -124,7 +133,7 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     [view addSubview:f];return f;
 }
 
-@interface Dictation : NSObject <NSApplicationDelegate,NSURLSessionTaskDelegate,NSTextFieldDelegate,NSUserNotificationCenterDelegate> {
+@interface Dictation : NSObject <NSApplicationDelegate,NSURLSessionTaskDelegate,NSTextFieldDelegate,NSUserNotificationCenterDelegate,NSWindowDelegate> {
     NSStatusItem *tray;
     NSImage *trayIcon;
     NSWindow *window;
@@ -142,7 +151,13 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     NSSound *startTone,*stopTone;
     NSUInteger cueGeneration;
     NSTimer *meterTimer;
-    EventHotKeyRef binding;
+    EventHotKeyRef bindings[136];
+    int routes[136],recordStyle;
+    NSMutableArray *styleKeys;
+    NSButton *shortcutEditor,*aboutTab,*tryMic;
+    NSView *about;
+    struct timespec recordingStart;
+    BOOL cancelPreview;
     BOOL busy,ready;
     NSButton *automatic,*updateButton;
     NSMenuItem *updateItem;
@@ -150,10 +165,13 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     BOOL checking,manual;
     int target;
 }
-- (void)toggle;
+- (void)handleHotKey:(UInt32)code;
+- (void)toggle:(int)selected;
 @end
 static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
-    [(__bridge Dictation *)context toggle];
+    EventHotKeyID ident={0};
+    if(!GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,NULL,sizeof(ident),NULL,&ident)
+       && ident.signature==0x4b444943)[(__bridge Dictation *)context handleHotKey:ident.id];
     return 0;
 }
 
@@ -168,14 +186,37 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [alert setMessageText:title];[alert setInformativeText:message];
     [alert runModal];
 }
-- (BOOL)bind:(NSUInteger)m code:(NSUInteger)k {
+- (void)handleHotKey:(UInt32)code {
+    if(code>0 && code<=135 && bindings[code])[self toggle:routes[code]];
+}
+- (BOOL)bind:(NSUInteger)m code:(NSUInteger)k extras:(NSArray *)extra {
     if(m>=5 || k>=27 || (m==3 && k==22))return NO;
-    if(binding && m==[cfg[@"mod"] unsignedIntegerValue] && k==[cfg[@"key"] unsignedIntegerValue])return YES;
-    EventHotKeyRef next=NULL;
-    EventHotKeyID ident={0x4b444943,(UInt32)(1+m*27+k)};
-    if(RegisterEventHotKey(codes[k],modifiers[m],ident,GetApplicationEventTarget(),0,&next))return NO;
-    if(binding)UnregisterEventHotKey(binding);
-    binding=next;return YES;
+    int desired[136]={0};
+    desired[1+m*27+k]=-1;
+    for(NSUInteger i=0;i<[extra count];i++) {
+        NSUInteger code=[extra[i] unsignedIntegerValue];
+        if(!code)continue;
+        if(code>135 || code==1+3*27+22 || desired[code])return NO;
+        desired[code]=(int)i+1;
+    }
+    EventHotKeyRef added[136]={0};
+    for(UInt32 code=1;code<=135;code++) {
+        if(!desired[code] || bindings[code])continue;
+        EventHotKeyID ident={0x4b444943,code};
+        if(RegisterEventHotKey(codes[(code-1)%27],modifiers[(code-1)/27],ident,GetApplicationEventTarget(),0,&added[code])){
+            for(int i=1;i<=135;i++)if(added[i])UnregisterEventHotKey(added[i]);
+            return NO;
+        }
+    }
+    for(int i=1;i<=135;i++){
+        if(bindings[i] && !desired[i]){UnregisterEventHotKey(bindings[i]);bindings[i]=NULL;}
+        if(added[i])bindings[i]=added[i];
+        routes[i]=desired[i]>0?desired[i]-1:-1;
+    }
+    return YES;
+}
+- (BOOL)bindSaved {
+    return [self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:[cfg[@"ai"] boolValue]?savedKeys(cfg):nil];
 }
 - (void)show:(id)sender {
     if([window isVisible]) {
@@ -183,6 +224,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         [window makeKeyAndOrderFront:nil];return;
     }
     drafts=[NSMutableArray array];
+    styleKeys=[savedKeys(cfg) mutableCopy];
     for(NSUInteger i=0;i<[styles count];i++)[drafts addObject:styleText(cfg,i)];
     [modifier selectItemAtIndex:[cfg[@"mod"] integerValue]];
     [key selectItemAtIndex:[cfg[@"key"] integerValue]];
@@ -191,6 +233,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [automatic setState:![cfg[@"noUpdates"] boolValue]];
     [smart setState:[cfg[@"ai"] integerValue]];
     [style selectItemAtIndex:[cfg[@"style"] integerValue]];
+    [self showStyleShortcut:nil];
     [provider selectItemAtIndex:[cfg[@"provider"] integerValue]];
     [endpoint setStringValue:cfg[@"url"]]; [model setStringValue:cfg[@"model"]];
     [password setStringValue:secret ?: @""];
@@ -199,12 +242,42 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [window makeKeyAndOrderFront:nil];
 }
 - (void)tab:(id)sender {
-    [basic setHidden:sender!=mainTab];[advanced setHidden:sender==mainTab];
+    if(sender!=mainTab)[self endPreview];
+    [basic setHidden:sender!=mainTab];[advanced setHidden:sender!=aiTab];[about setHidden:sender!=aboutTab];
+    [aboutTab setEnabled:sender!=aboutTab];
     [mainTab setEnabled:sender!=mainTab];[aiTab setEnabled:sender==mainTab];
 }
 - (void)enable:(id)sender {
+    [shortcutEditor setEnabled:[smart state]==1];
     for(NSControl *view in @[endpoint,model,password,provider,style,editPrompt])[view setEnabled:[smart state]==1];
     [testApi setEnabled:[smart state]==1 && !testing];
+}
+- (void)showStyleShortcut:(id)sender {
+    NSUInteger code=[styleKeys[[style indexOfSelectedItem]] unsignedIntegerValue];
+    if(!code || code>135){[shortcutEditor setTitle:@"Назначить клавиши…"];return;}
+    NSString *mod=@[@"⌃⌥",@"⌃⌘",@"⌥⌘",@"⇧⌘",@"⌃⇧⌘"][(code-1)/27];
+    NSUInteger index=(code-1)%27;
+    NSString *letter=index?[letters substringWithRange:NSMakeRange(index,1)]:@"Пробел";
+    [shortcutEditor setTitle:[NSString stringWithFormat:@"Клавиши %@ %@…",mod,letter]];
+}
+- (void)editShortcut:(id)sender {
+    NSUInteger index=[style indexOfSelectedItem],code=[styleKeys[index] unsignedIntegerValue];
+    NSAlert *alert=[NSAlert new];
+    [alert setMessageText:styles[index]];
+    [alert setInformativeText:@"Выберите отдельное сочетание для этого стиля."];
+    NSView *area=[[NSView alloc] initWithFrame:NSMakeRect(0,0,390,36)];
+    NSPopUpButton *mods=popup(area,@[@"Не назначено",@"⌃ Control + ⌥ Option",@"⌃ Control + ⌘ Command",@"⌥ Option + ⌘ Command",@"⇧ Shift + ⌘ Command",@"⌃ Control + ⇧ Shift + ⌘ Command"],NSMakeRect(0,0,266,32));
+    NSMutableArray *keys=[NSMutableArray array];[keys addObject:@"Пробел"];
+    for(NSUInteger i=1;i<[letters length];i++)[keys addObject:[letters substringWithRange:NSMakeRange(i,1)]];
+    NSPopUpButton *letter=popup(area,keys,NSMakeRect(270,0,120,32));
+    if(code>135)code=0;
+    [mods selectItemAtIndex:code?1+(code-1)/27:0];
+    [letter selectItemAtIndex:code?(code-1)%27:1];
+    [alert setAccessoryView:area];[alert addButtonWithTitle:@"Применить"];[alert addButtonWithTitle:@"Отмена"];
+    if([alert runModal]!=1000)return;
+    NSUInteger m=[mods indexOfSelectedItem];
+    [styleKeys replaceObjectAtIndex:index withObject:@(m?1+(m-1)*27+[letter indexOfSelectedItem]:0)];
+    [self showStyleShortcut:nil];
 }
 - (void)editInstruction:(id)sender {
     NSUInteger index=[style indexOfSelectedItem];
@@ -274,19 +347,18 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     if(![self validConnection])return;
     NSString *url=[endpoint stringValue], *value=[password stringValue];
     NSUInteger p=[provider indexOfSelectedItem], m=[modifier indexOfSelectedItem], k=[key indexOfSelectedItem];
-    if(![self bind:m code:k]){[self tab:mainTab];[self note:@"Сочетание занято. Выберите другое."];return;}
+    if(![self bind:m code:k extras:[smart state]?styleKeys:nil]){[self note:@"Сочетание занято или повторяется."];return;}
     if(![value isEqualToString:secret] || ![url isEqualToString:cfg[@"url"]]) {
         if(!storeKey(url,value)) {
-            if(binding){UnregisterEventHotKey(binding);binding=NULL;}
-            [self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue]];
+            [self bindSaved];
             [self note:@"Не удалось сохранить ключ в связке ключей."];return;
         }
     }
     secret=value;
-    cfg=@{@"mod":@(m),@"key":@(k),@"lang":@([language indexOfSelectedItem]),@"paste":@([paste state]),@"noUpdates":@(![automatic state]),
+    cfg=@{@"mod":@(m),@"key":@(k),@"styleKeys":[styleKeys copy],@"lang":@([language indexOfSelectedItem]),@"paste":@([paste state]),@"noUpdates":@(![automatic state]),
           @"ai":@([smart state]),@"style":@([style indexOfSelectedItem]),@"prompts":[drafts copy],@"provider":@(p),@"url":url,@"model":[model stringValue],@"hasKey":@([value length]>0)};
     [[NSUserDefaults standardUserDefaults] setObject:cfg forKey:@"preferences"];
-    [self note:[smart state]?styles[[style indexOfSelectedItem]]:@"TinyASR  ·  Локально"];
+    [self note:[smart state]?@"ИИ  ·  По клавишам стилей":@"TinyASR  ·  Локально"];
     [window orderOut:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)notification {restoreOutput(&playback);}
@@ -335,7 +407,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [edit addItemWithTitle:@"Выбрать всё" action:@selector(selectAll:) keyEquivalent:@"a"];
     [[NSApplication sharedApplication] setMainMenu:bar];
     window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,466,460) styleMask:3 backing:2 defer:NO];
-    [window setTitle:title];[window setReleasedWhenClosed:NO];[window center];
+    [window setTitle:title];[window setReleasedWhenClosed:NO];[window setDelegate:self];[window center];
     [window setAppearance:[NSAppearance appearanceNamed:@"NSAppearanceNameAqua"]];
     [window setBackgroundColor:color(243,239,230)];
     NSView *v=[window contentView];
@@ -344,12 +416,21 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [v addSubview:logo];
     [label(v,@"k.voice",NSMakeRect(82,414,350,34),25) setFont:[NSFont fontWithName:@"Georgia-Bold" size:25] ?: [NSFont systemFontOfSize:25]];
     label(v,@"Голосовая диктовка",NSMakeRect(83,393,350,22),13);
-    mainTab=button(v,@"Диктовка",NSMakeRect(20,354,148,34),self,@selector(tab:));
-    aiTab=button(v,@"Стиль текста с ИИ",NSMakeRect(168,354,277,34),self,@selector(tab:));
+    mainTab=button(v,@"Диктовка",NSMakeRect(20,354,115,34),self,@selector(tab:));
+    aiTab=button(v,@"Стиль текста с ИИ",NSMakeRect(136,354,180,34),self,@selector(tab:));
+    aboutTab=button(v,@"Об авторе",NSMakeRect(317,354,128,34),self,@selector(tab:));
     basic=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];
     advanced=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];
     [v addSubview:basic];[v addSubview:advanced];
-    label(basic,@"Горячая клавиша",NSMakeRect(0,234,405,26),17);
+    about=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];[v addSubview:about];
+    label(about,@"Артём Коровай",NSMakeRect(4,228,400,32),22);
+    label(about,@"k.voice — бесплатная диктовка с открытым кодом.",NSMakeRect(4,197,410,28),14);
+    button(about,@"Crazy Studio  ↗",NSMakeRect(0,146,416,36),self,@selector(openStudio:));
+    button(about,@"коровай.рф  ↗",NSMakeRect(0,103,416,36),self,@selector(openAuthor:));
+    button(about,@"Подписаться в Telegram  ↗",NSMakeRect(0,60,416,36),self,@selector(openChannel:));
+    button(about,@"Исходный код на GitHub  ↗",NSMakeRect(0,17,416,36),self,@selector(openSource:));
+    label(basic,@"Диктовка без ИИ",NSMakeRect(0,234,192,26),17);
+    tryMic=button(basic,@"Проверить микрофон",NSMakeRect(189,231,227,34),self,@selector(preview:));
     modifier=popup(basic,@[@"⌃ Control + ⌥ Option",@"⌃ Control + ⌘ Command",@"⌥ Option + ⌘ Command",@"⇧ Shift + ⌘ Command",@"⌃ Control + ⇧ Shift + ⌘ Command"],NSMakeRect(0,198,270,32));
     NSMutableArray *keys=[NSMutableArray array];[keys addObject:@"Пробел"];
     for(NSUInteger i=1;i<[letters length];i++)[keys addObject:[letters substringWithRange:NSMakeRange(i,1)]];
@@ -366,9 +447,11 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     updateButton=button(basic,@"Проверить обновления",NSMakeRect(182,0,236,30),self,@selector(checkNow:));
     smart=[NSButton checkboxWithTitle:@"Редактировать текст с ИИ" target:self action:@selector(enable:)];
     [smart setFrame:NSMakeRect(0,241,416,28)]; [advanced addSubview:smart];
-    label(advanced,@"Провайдер получит текст. Аудио останется на Mac.",NSMakeRect(0,216,416,23),13);
+    label(advanced,@"ИИ получит только текст.",NSMakeRect(0,216,205,23),13);
+    shortcutEditor=button(advanced,@"Клавиши…",NSMakeRect(204,212,212,31),self,@selector(editShortcut:));
     label(advanced,@"Стиль",NSMakeRect(0,184,128,24),14);
     style=popup(advanced,styles,NSMakeRect(90,181,181,32));
+    [style setTarget:self];[style setAction:@selector(showStyleShortcut:)];
     editPrompt=button(advanced,@"Инструкция…",NSMakeRect(274,181,142,32),self,@selector(editInstruction:));
     label(advanced,@"Провайдер",NSMakeRect(0,148,128,24),14);
     provider=popup(advanced,providers,NSMakeRect(132,145,284,32));
@@ -387,7 +470,8 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     button(v,@"Готово",NSMakeRect(344,19,102,34),self,@selector(save:));
     EventTypeSpec type={0x6b657962,5}; // kEventClassKeyboard, kEventHotKeyPressed
     OSStatus hook=InstallEventHandler(GetApplicationEventTarget(),hotkey,1,&type,(__bridge void *)self,NULL);
-    BOOL bound=!hook && [self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue]];
+    BOOL bound=!hook && [self bindSaved];
+    if(!bound && !hook)[self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:nil];
     if(first || !bound) [self show:nil];
     [NSTimer scheduledTimerWithTimeInterval:86400 target:self selector:@selector(checkDaily:) userInfo:nil repeats:YES];
     [self checkDaily:nil];
@@ -401,12 +485,13 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
             self->ready=models!=NULL;
             if(!self->ready)[self warn:@"Не удалось загрузить TinyASR."];
             else if(!bound)[self note:@"Сочетание занято. Выберите другое."];
-            else [self note:[self->cfg[@"ai"] boolValue]?styles[[self->cfg[@"style"] unsignedIntegerValue]]:@"TinyASR  ·  Локально"];
+            else [self note:[self->cfg[@"ai"] boolValue]?@"ИИ  ·  По клавишам стилей":@"TinyASR  ·  Локально"];
         });
     });
 }
 
 - (BOOL)modified {
+    if([window isVisible] && ![styleKeys isEqualToArray:savedKeys(cfg)])return YES;
     if([window isVisible])for(NSUInteger i=0;i<[styles count];i++)if(![drafts[i] isEqualToString:styleText(cfg,i)])return YES;
     return [window isVisible] && ([modifier indexOfSelectedItem]!=[cfg[@"mod"] integerValue] ||
         [key indexOfSelectedItem]!=[cfg[@"key"] integerValue] || [language indexOfSelectedItem]!=[cfg[@"lang"] integerValue] ||
@@ -482,7 +567,21 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     });
 }
 - (int)activePID {return [[[NSWorkspace sharedWorkspace] frontmostApplication] processIdentifier];}
-- (void)toggle {
+- (void)openStudio:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://crazy.studio/"]];}
+- (void)openAuthor:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://xn--80adwbuan.xn--p1ai/"]];}
+- (void)openChannel:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://t.me/artemkorovai"]];}
+- (void)openSource:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://github.com/ArtemCrazy/kvoice"]];}
+- (void)windowWillClose:(NSNotification *)event {[self endPreview];}
+- (void)endPreview {
+    if(recordStyle!=-2)return;
+    cancelPreview=YES;
+    if(audio && !busy)[self toggle:-2];
+}
+- (void)preview:(id)sender {
+    if(audio && recordStyle!=-2){[self note:@"Завершите диктовку горячей клавишей."];return;}
+    [self toggle:-2];
+}
+- (void)toggle:(int)selected {
     if(!ready || busy) return;
     busy=YES;
     if(audio) {
@@ -490,6 +589,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         atomic_store(&taking,0);
         cueGeneration++;
         [meterTimer invalidate];meterTimer=nil;
+        [tryMic setTitle:@"Проверить микрофон"];
         AudioQueueStop(audio,YES); AudioQueueDispose(audio,YES);audio=NULL;
         restoreOutput(&playback);
         [startTone stop];[stopTone play];
@@ -501,8 +601,11 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
             dispatch_async(dispatch_get_main_queue(),^{[self process:text];});
         });
     } else {
+        recordStyle=selected;
+        cancelPreview=NO;
         [AVCaptureDevice requestAccessForMediaType:@"soun" completionHandler:^(BOOL granted){
             dispatch_async(dispatch_get_main_queue(),^{
+                if(self->cancelPreview){self->busy=NO;return;}
                 if(granted)[self beginRecording];
                 else {self->busy=NO;[self warn:@"Разрешите доступ к микрофону в настройках конфиденциальности macOS."];}
             });
@@ -518,7 +621,12 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         bars[i*3+1]=(char)0x96;
         bars[i*3+2]=(char)(0x81+((levels>>(i*3))&7));
     }
-    [tray.button setTitle:[[NSString stringWithUTF8String:bars] stringByAppendingString:@"  Запись"]];
+    NSString *meter=[NSString stringWithUTF8String:bars];
+    if(recordStyle==-2)[tryMic setTitle:[NSString stringWithFormat:@"%@   ■   %@",meter,meter]];
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    NSUInteger seconds=(NSUInteger)(now.tv_sec-recordingStart.tv_sec-(now.tv_nsec<recordingStart.tv_nsec));
+    [tray.button setTitle:[NSString stringWithFormat:@"%@  %02lu:%02lu",meter,(unsigned long)(seconds/60),(unsigned long)(seconds%60)]];
 }
 - (void)beginRecording {
     AudioStreamBasicDescription fmt={16000,0x6c70636d,12,2,1,2,1,16,0};
@@ -540,6 +648,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         dispatch_sync(worker,^{tinyasr_session_free(session);session=NULL;words=nil;});
         [self warn:@"Не удалось запустить микрофон. Проверьте устройство ввода."];
     } else {
+        clock_gettime(CLOCK_MONOTONIC,&recordingStart);
         [tray.button setImage:nil];[self renderMeter:nil];
         meterTimer=[NSTimer scheduledTimerWithTimeInterval:.05 target:self selector:@selector(renderMeter:) userInfo:nil repeats:YES];
         [stopTone stop];[startTone play];
@@ -585,10 +694,20 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     completion(nil);
 }
 - (void)process:(NSString *)text {
-    if(![text length] || ![cfg[@"ai"] boolValue]){[self publish:text failed:NO];return;}
+    if(recordStyle==-2){
+        [tray.button setTitle:@""];[tray.button setImage:trayIcon];
+        busy=NO;
+        if(!cancelPreview && [window isVisible]){
+            NSAlert *preview=[NSAlert new];[preview setMessageText:@"Проверка микрофона"];
+            [preview setInformativeText:[text length]?text:@"Речь не распознана."];
+            [preview runModal];
+        }
+        return;
+    }
+    if(recordStyle<0 || ![text length] || ![cfg[@"ai"] boolValue]){[self publish:text failed:NO];return;}
     if([cfg[@"hasKey"] boolValue] && ![secret length]){[self publish:text failed:YES];return;}
     [self requestText:text base:cfg[@"url"] modelName:cfg[@"model"] token:secret
-          instruction:styleText(cfg,[cfg[@"style"] unsignedIntegerValue]) done:^(NSString *result){
+          instruction:styleText(cfg,(NSUInteger)recordStyle) done:^(NSString *result){
         [self publish:result?:text failed:!result];
     }];
 }

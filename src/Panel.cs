@@ -12,6 +12,11 @@ namespace Korovai {
     internal sealed class Panel {
         internal readonly Window Window;
         internal Func<Settings,string> Apply;
+        internal Action TryMic;
+        readonly int[] styleKeys=new int[Settings.Styles.Length];
+        readonly System.Windows.Threading.DispatcherTimer waveTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(32)};
+        readonly double[] waveLevels=new double[29];
+        Microphone preview;
         internal Settings Saved;
         bool filling;
         readonly string[] drafts=new string[Settings.Styles.Length];
@@ -35,12 +40,25 @@ namespace Korovai {
             Get<Button>("Hide").Click += (s,e)=>Close();
             Get<Button>("BasicTab").Click += (s,e)=>Tab(false);
             Get<Button>("AiTab").Click += (s,e)=>Tab(true);
+            Get<Button>("AboutTab").Click+=(s,e)=>Tab(false,true);
+            Get<Button>("TryMic").Click+=(s,e)=>{if(TryMic!=null)TryMic();};
+            Link("StudioLink","https://crazy.studio/");
+            Link("AuthorLink","https://xn--80adwbuan.xn--p1ai/");
+            Link("TelegramLink","https://t.me/artemkorovai");
+            Link("GithubLink","https://github.com/ArtemCrazy/kvoice");
             var modList=Get<ComboBox>("Modifier");
             var keyList=Get<ComboBox>("Key");
             modList.ItemsSource=new[]{"Alt","Ctrl","Ctrl + Shift","Ctrl + Alt","Alt + Shift","Ctrl + Alt + Shift","Shift"};
             foreach (char c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ") keys.Add(c);
             for(int f=112;f<=122;f++) keys.Add(f);
             keyList.ItemsSource=keys.ConvertAll(v=>Shortcut.Label(0,v));
+            var styleMods=new System.Collections.Generic.List<string>{"Не назначено"};
+            foreach(string modifier in modList.Items)styleMods.Add(modifier);
+            Get<ComboBox>("StyleMod").ItemsSource=styleMods;
+            Get<ComboBox>("StyleKey").ItemsSource=keys.ConvertAll(v=>Shortcut.Label(0,v));
+            Get<ComboBox>("StyleMod").SelectionChanged+=(s,e)=>{
+                Get<ComboBox>("StyleKey").IsEnabled=Get<ComboBox>("StyleMod").SelectedIndex>0;
+            };
             modList.SelectionChanged+=(s,e)=>{if(!filling)Status();};
             keyList.SelectionChanged+=(s,e)=>{if(!filling)Status();};
             Get<Button>("Save").Click += (s,e)=>Save();
@@ -53,7 +71,9 @@ namespace Korovai {
                 int index=Get<ComboBox>("StyleChoice").SelectedIndex;
                 if(index<0)return;
                 drafts[selectedStyle]=Get<TextBox>("StylePrompt").Text;
+                StoreStyleKey();
                 selectedStyle=index;
+                ShowStyleKey();
                 Get<TextBox>("StylePrompt").Text=drafts[index];
                 Status();
             };
@@ -81,11 +101,56 @@ namespace Korovai {
             for(int i=0;i<=70;i++) {
                 double d=Math.Abs(35-i);
                 if(d<8) continue;
-                double h=4+(1.0-d/37)*72*(.4+.6*Math.Abs(Math.Sin(i*1.43)))*(.6+.4*Math.Cos(i*.56));
-                var line=new Rectangle{Width=3, Height=Math.Round(h), RadiusX=2,RadiusY=2,Fill=accent};
-                Canvas.SetLeft(line,4+i*6); Canvas.SetTop(line,40-Math.Round(h/2)); canvas.Children.Add(line);
+                var line=new Rectangle{Width=3,RadiusX=2,RadiusY=2,Fill=accent,Tag=(int)d-8};
+                Canvas.SetLeft(line,4+i*6); canvas.Children.Add(line);
             }
+            waveTimer.Tick+=(s,e)=>Wave();
+            Wave();
             Reset();
+        }
+        void Link(string name,string url) {
+            Get<Button>(name).Click+=(s,e)=>{
+                try {System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});}
+                catch {Status("Не удалось открыть ссылку.");}
+            };
+        }
+        void Wave() {
+            if(preview!=null) {
+                Array.Copy(waveLevels,0,waveLevels,1,waveLevels.Length-1);
+                double high=0;
+                for(int i=0;i<Microphone.Bands;i++)high=Math.Max(high,preview.Level(i));
+                waveLevels[0]=high;
+            }
+            foreach(Rectangle line in Get<Canvas>("Wave").Children){
+                int i=(int)line.Tag;
+                double value=preview==null ? .58*(.4+.6*Math.Abs(Math.Sin((i+1)*1.43)))*(.6+.4*Math.Cos(i*.56)) : waveLevels[i];
+                line.Height=Math.Round(4+68*(1-i/31.0)*value);
+                Canvas.SetTop(line,40-line.Height/2);
+            }
+        }
+        internal void Preview(Microphone input,string text) {
+            preview=input;
+            bool active=input!=null;
+            if(active){Array.Clear(waveLevels,0,waveLevels.Length);waveTimer.Start();}else waveTimer.Stop();
+            Wave();
+            Get<Ellipse>("MicCircle").Fill=active?accent:ink;
+            Get<System.Windows.Shapes.Path>("MicIcon").Visibility=active?Visibility.Collapsed:Visibility.Visible;
+            Get<Rectangle>("StopIcon").Visibility=active?Visibility.Visible:Visibility.Collapsed;
+            Get<Button>("TryMic").ToolTip=active?"Остановить проверку":"Проверить микрофон";
+            if(!Window.IsVisible)text=null;
+            Get<ScrollViewer>("PreviewBox").Visibility=text==null?Visibility.Collapsed:Visibility.Visible;
+            Get<TextBlock>("PreviewText").Text=text;
+            Get<ScrollViewer>("PreviewBox").ScrollToTop();
+        }
+        void StoreStyleKey() {
+            int mod=Get<ComboBox>("StyleMod").SelectedIndex;
+            int key=Get<ComboBox>("StyleKey").SelectedIndex;
+            styleKeys[selectedStyle]=mod>0 && key>=0 ? modifiers[mod-1]*256+keys[key] : 0;
+        }
+        void ShowStyleKey() {
+            int code=styleKeys[selectedStyle];
+            Get<ComboBox>("StyleMod").SelectedIndex=code==0?0:1+Array.IndexOf(modifiers,code/256);
+            Get<ComboBox>("StyleKey").SelectedIndex=code==0?0:keys.IndexOf(code%256);
         }
         void Guide() {
             Get<TextBlock>("Guide").Text=
@@ -104,6 +169,8 @@ namespace Korovai {
             Get<ComboBox>("StyleChoice").SelectedIndex=Saved.Style;
             for(int i=0;i<drafts.Length;i++)drafts[i]=Saved.Prompt(i);
             selectedStyle=Saved.Style;
+            for(int i=0;i<styleKeys.Length;i++)styleKeys[i]=Saved.StyleKey(i);
+            ShowStyleKey();
             Get<TextBox>("StylePrompt").Text=drafts[selectedStyle];
             Get<ComboBox>("Provider").SelectedIndex=Saved.Provider;
             Get<TextBox>("Endpoint").Text=Saved.Endpoint;
@@ -117,6 +184,8 @@ namespace Korovai {
             Window.Activate();
         }
         void Close() {
+            if(preview!=null && TryMic!=null)TryMic();
+            Preview(null,null);
             Window.Hide();
             Get<PasswordBox>("Secret").Clear();
         }
@@ -130,16 +199,20 @@ namespace Korovai {
             Status();
         }
         internal void Status(string error=null) {
-            Get<TextBlock>("Status").Text=error ?? (Get<CheckBox>("Smart").IsChecked==true ? "ИИ  ·  "+Get<ComboBox>("StyleChoice").SelectedItem : "TinyASR  ·  Работает локально");
+            Get<TextBlock>("Status").Text=error ?? (Get<CheckBox>("Smart").IsChecked==true ? "ИИ  ·  По клавишам стилей" : "TinyASR  ·  Работает локально");
             Get<Ellipse>("Dot").Fill=error!=null ? accent : ink;
         }
-        internal void Tab(bool ai) {
-            Get<StackPanel>("Basic").Visibility=ai ? Visibility.Collapsed : Visibility.Visible;
+        internal void Tab(bool ai,bool about=false) {
+            if((ai || about) && preview!=null && TryMic!=null)TryMic();
+            Get<StackPanel>("Basic").Visibility=ai || about ? Visibility.Collapsed : Visibility.Visible;
+            Get<StackPanel>("About").Visibility=about ? Visibility.Visible : Visibility.Collapsed;
+            Get<Border>("AboutMark").BorderBrush=about ? accent : Brushes.Transparent;
+            Get<Button>("AboutTab").Foreground=about ? ink : muted;
             Get<StackPanel>("AI").Visibility=ai ? Visibility.Visible : Visibility.Collapsed;
             Get<Border>("AiMark").BorderBrush=ai ? accent : Brushes.Transparent;
-            Get<Border>("BasicMark").BorderBrush=ai ? Brushes.Transparent : accent;
+            Get<Border>("BasicMark").BorderBrush=ai || about ? Brushes.Transparent : accent;
             Get<Button>("AiTab").Foreground=ai ? ink : muted;
-            Get<Button>("BasicTab").Foreground=ai ? muted : ink;
+            Get<Button>("BasicTab").Foreground=ai || about ? muted : ink;
             Get<ScrollViewer>("Scroll").ScrollToTop();
         }
         string[] ReadPrompts() {
@@ -152,7 +225,9 @@ namespace Korovai {
             return values;
         }
         Settings ReadFields() {
+            StoreStyleKey();
             return new Settings {
+                StyleKeys=(int[])styleKeys.Clone(),
                 Prompts=ReadPrompts(),
                 Mods=modifiers[Get<ComboBox>("Modifier").SelectedIndex],
                 Key=keys[Get<ComboBox>("Key").SelectedIndex],
@@ -170,6 +245,7 @@ namespace Korovai {
         internal bool Modified() {
             if(!Window.IsVisible)return false;
             var next=ReadFields();
+            for(int i=0;i<styleKeys.Length;i++)if(styleKeys[i]!=Saved.StyleKey(i))return true;
             for(int i=0;i<drafts.Length;i++)if(drafts[i].Trim()!=Saved.Prompt(i))return true;
             return next.Mods!=Saved.Mods || next.Key!=Saved.Key || next.Language!=Saved.Language ||
                 next.AutoStart!=Saved.AutoStart || next.AutoUpdate!=Saved.AutoUpdate || next.Paste!=Saved.Paste ||
@@ -234,7 +310,7 @@ namespace Korovai {
             try {
                 next.SetKey(secret);
                 var error=Apply(next);
-                if(error!=null) { Tab(false); Status(error); return; }
+                if(error!=null) { Status(error); return; }
                 Saved=next;
                 Close();
             } catch(Exception) { Status("Не удалось сохранить настройки Windows."); }

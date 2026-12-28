@@ -16,6 +16,18 @@ namespace Korovai {
         public string Language = "ru", Endpoint = "https://api.deepseek.com", Model = "deepseek-flash";
         public int Provider;
         public int Style;
+        public int[] StyleKeys = {256+'B',256+'X',256+'V',256+'K',256+'J'};
+        internal int StyleKey(int index) {
+            if(StyleKeys==null || index>=StyleKeys.Length)return 0;
+            int code=StyleKeys[index];
+            return code>=256 && code<2048 && Shortcut.Valid(code%256) ? code : 0;
+        }
+        internal Settings ForStyle(int style) {
+            var copy=(Settings)MemberwiseClone();
+            copy.Smart=Smart && style>=0 && style<Styles.Length;
+            if(copy.Smart)copy.Style=style;
+            return copy;
+        }
         internal static readonly string[] Styles={"Бережная правка","Деловой","Разговорный","Краткий","Свой стиль"};
         internal static readonly string[] Templates={
             "Исправь пунктуацию и убери слова-паразиты. Сохрани мой тон и формулировки.",

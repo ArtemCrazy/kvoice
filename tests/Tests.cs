@@ -155,13 +155,37 @@ namespace Korovai {
                 var helper=new WindowInteropHelper(panel.Window);
                 var handle=helper.EnsureHandle();
                 int toggles=0;
-                using(var shortcut=new Shortcut(HwndSource.FromHwnd(handle),()=>toggles++)) {
-                    Check(shortcut.Bind(7,121) && !shortcut.Bind(2,86),"hotkey registration and Ctrl+V protection");
+                int routed=99;
+                var combo=new Settings{Mods=7,Key=121,Smart=true,StyleKeys=new[]{0,7*256+119,7*256+120,0,0}};
+                using(var shortcut=new Shortcut(HwndSource.FromHwnd(handle),index=>{toggles++;routed=index;})) {
+                    Check(shortcut.Bind(combo)==null && shortcut.Bind(new Settings{Mods=2,Key=86})!=null,"hotkey registration and Ctrl+V protection");
                     panel.Window.Hide();
-                    for(int i=0;i<12;i++) SendMessage(handle,0x312,(IntPtr)1,IntPtr.Zero);
-                    Check(toggles==12,"twelve hotkey messages received while settings hidden");
+                    for(int i=0;i<12;i++) SendMessage(handle,0x312,(IntPtr)(7*256+121),IntPtr.Zero);
+                    Check(toggles==12 && routed==-1 && !combo.ForStyle(routed).Smart,"main combination always stays offline");
+                    SendMessage(handle,0x312,(IntPtr)(7*256+119),IntPtr.Zero);
+                    Check(routed==1 && combo.ForStyle(routed).Instruction().Contains("деловом"),"business shortcut");
+                    combo.StyleKeys[1]=7*256+120;
+                    Check(shortcut.Bind(combo)!=null,"reject duplicate style shortcuts");
+                    SendMessage(handle,0x312,(IntPtr)(7*256+120),IntPtr.Zero);
+                    Check(routed==2 && combo.ForStyle(routed).Smart && combo.Style==0,"independent chat style after rejected change");
+                    combo.Smart=false;
+                    Check(shortcut.Bind(combo)==null,"turn off AI bindings");
+                    routed=99;SendMessage(handle,0x312,(IntPtr)(7*256+120),IntPtr.Zero);
+                    Check(routed==99,"disabled styles cannot trigger");
                     panel.Window.Show();
                 }
+                panel.Tab(false,true);
+                Check(panel.Get<StackPanel>("About").IsVisible && !panel.Get<StackPanel>("Basic").IsVisible,"about page");
+                panel.Tab(false);
+                int clicks=0;panel.TryMic=()=>clicks++;
+                panel.Get<Button>("TryMic").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var testMic=new Microphone();
+                panel.Preview(testMic,"Проверка");
+                Check(clicks==1 && panel.Get<System.Windows.Shapes.Rectangle>("StopIcon").IsVisible,"microphone preview starts");
+                panel.Preview(null,"Слова");
+                Check(panel.Get<TextBlock>("PreviewText").Text=="Слова" && !panel.Get<System.Windows.Shapes.Rectangle>("StopIcon").IsVisible,"local result in settings");
+                testMic.Stop.Dispose();
+                panel.Preview(null,null);
                 panel.Get<ComboBox>("Language").SelectedIndex=1;
                 panel.Get<ComboBox>("Language").SelectedIndex=0;
                 Render(panel);
@@ -181,9 +205,12 @@ namespace Korovai {
                 var prompt=panel.Get<TextBox>("StylePrompt");
                 var choice=panel.Get<ComboBox>("StyleChoice");
                 prompt.Text="Обращайся на Вы.";
+                Check((string)panel.Get<ComboBox>("StyleKey").SelectedItem=="X","business style has its own key");
                 choice.SelectedIndex=4;
                 prompt.Text="Сделай два абзаца.";
+                panel.Get<ComboBox>("StyleKey").SelectedItem="Z";
                 choice.SelectedIndex=1;
+                Check((string)panel.Get<ComboBox>("StyleKey").SelectedItem=="X","switch styles without losing shortcuts");
                 Check(prompt.Text=="Обращайся на Вы." && panel.Modified(),"independent unsaved style instructions");
                 panel.Get<Button>("RestorePrompt").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(prompt.Text==Settings.Templates[1],"restore only current style");
@@ -194,6 +221,7 @@ namespace Korovai {
                 Check(applied.Style==1 && applied.Instruction().Contains("деловом"),"business style selected and applied");
                 var persisted=js.Deserialize<Settings>(js.Serialize(applied));
                 persisted.Style=4;
+                Check(persisted.StyleKey(4)==256+'Z' && persisted.StyleKey(1)==256+'X',"style hotkeys survive save and reload");
                 Check(persisted.Instruction().StartsWith("Сделай два абзаца.") && persisted.Prompt(1)==Settings.Templates[1],"edited style round trip");
                 panel.Window.Hide();
                 Check(panel.Get<PasswordBox>("Secret").Password.Length==0,"provider switch clears password");

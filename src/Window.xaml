@@ -99,7 +99,7 @@
  </Window.Resources>
  <Border BorderThickness="1" BorderBrush="#BBB5AA" Background="#F3EFE6">
   <StackPanel Margin="26,0">
-   <Grid Name="Header" Background="Transparent" Height="76">
+   <Grid Name="Header" Background="Transparent" Height="70">
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
      <TextBlock FontFamily="Georgia" FontSize="38" FontWeight="Bold" FontStyle="Italic" Margin="0,0,0,3">К</TextBlock>
      <Canvas Width="16" Height="23" VerticalAlignment="Center" Margin="-4,9,15,0">
@@ -125,19 +125,31 @@
      <Border Name="AiMark" BorderThickness="0,0,0,3">
       <Button Name="AiTab" Content="Стиль текста с ИИ" Style="{StaticResource TabLink}"/>
      </Border>
+     <Border Name="AboutMark" BorderThickness="0,0,0,3" Margin="22,0,0,0">
+      <Button Name="AboutTab" Content="Об авторе" Style="{StaticResource TabLink}"/>
+     </Border>
     </StackPanel>
    </Grid>
    <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <Grid>
      <StackPanel Name="Basic" Margin="0,0,0,6">
-      <Grid Height="82">
+      <Grid Height="94">
        <Canvas Name="Wave" Width="430" Height="80" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-       <Ellipse Height="76" Width="76" Fill="#121212"/>
-       <Path Stroke="#F3EFE6" StrokeThickness="2.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+       <Button Name="TryMic" Width="64" Height="64" Cursor="Hand" AutomationProperties.Name="Проверить микрофон" ToolTip="Нажмите, чтобы проверить микрофон">
+        <Button.Template><ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate></Button.Template>
+        <Grid>
+       <Ellipse Name="MicCircle" Height="64" Width="64" Fill="#121212"/>
+       <Path Name="MicIcon" Stroke="#F3EFE6" StrokeThickness="2.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
         Data="M7,7 A7,7 0 0 1 21,7 L21,17 A7,7 0 0 1 7,17 Z M1,16 L1,18 A13,13 0 0 0 27,18 L27,16 M14,31 L14,38 M7,38 L21,38"
         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       <Rectangle Name="StopIcon" Width="20" Height="20" Fill="#FFFCF6" RadiusX="3" RadiusY="3" Visibility="Collapsed"/>
+        </Grid>
+       </Button>
       </Grid>
-      <TextBlock Text="Горячая клавиша" Style="{StaticResource label}"/>
+      <ScrollViewer Name="PreviewBox" Visibility="Collapsed" MaxHeight="76" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10">
+       <TextBlock Name="PreviewText" Style="{StaticResource hint}" TextAlignment="Center" TextWrapping="Wrap"/>
+      </ScrollViewer>
+      <TextBlock Text="Диктовка без ИИ" Style="{StaticResource label}"/>
       <Grid Margin="0,10,0,8">
        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
        <ComboBox Name="Modifier" AutomationProperties.Name="Модификатор"/>
@@ -168,7 +180,7 @@
        <Button Name="CheckUpdate" DockPanel.Dock="Right" Style="{StaticResource TabLink}" FontSize="13" Padding="0,4" Foreground="#B32A1D" Content="Проверить обновления"/>
       </DockPanel>
      </StackPanel>
-     <StackPanel Name="AI" Visibility="Collapsed" Margin="0,19,0,0">
+     <StackPanel Name="AI" Visibility="Collapsed" Margin="0,14,0,0">
       <Grid>
        <TextBlock Text="Редактировать текст с ИИ" Style="{StaticResource label}"/>
        <CheckBox Name="Smart" HorizontalAlignment="Right" AutomationProperties.Name="Редактировать текст с ИИ"/>
@@ -179,12 +191,20 @@
         <TextBlock Text="Стиль" VerticalAlignment="Center"/>
         <ComboBox Name="StyleChoice" Width="286" HorizontalAlignment="Right" AutomationProperties.Name="Стиль текста"/>
        </Grid>
+       <Grid Margin="0,0,0,4">
+        <TextBlock Text="Клавиши стиля" VerticalAlignment="Center"/>
+        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+         <ComboBox Name="StyleMod" Width="176" AutomationProperties.Name="Модификатор стиля"/>
+         <TextBlock Text="+" Margin="8,0" VerticalAlignment="Center"/>
+         <ComboBox Name="StyleKey" Width="84" AutomationProperties.Name="Клавиша стиля"/>
+        </StackPanel>
+       </Grid>
        <Grid>
         <TextBlock Text="Инструкция для ИИ" VerticalAlignment="Center"/>
         <Button Name="RestorePrompt" Content="Вернуть исходную" FontSize="12" Foreground="#B32A1D"
           Padding="5,3" HorizontalAlignment="Right" ToolTip="Вернуть исходную инструкцию только для этого стиля"/>
        </Grid>
-       <TextBox Name="StylePrompt" Height="76" Margin="0,3,0,8" AcceptsReturn="True" TextWrapping="Wrap"
+       <TextBox Name="StylePrompt" Height="72" Margin="0,3,0,8" AcceptsReturn="True" TextWrapping="Wrap"
         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="4000" AutomationProperties.Name="Инструкция для ИИ"/>
        <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="156"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -211,6 +231,24 @@
          ToolTip="Отправить инструкцию и тестовую фразу провайдеру. Запрос может быть платным."/>
        </Grid>
       </StackPanel>
+     </StackPanel>
+     <StackPanel Name="About" Visibility="Collapsed" Margin="0,24,0,12">
+      <TextBlock Text="Артём Коровай" FontSize="26" FontFamily="Georgia" FontWeight="Bold"/>
+      <TextBlock Text="Я сделал k.voice, чтобы можно было диктовать прямо в чате, письме или документе. Программа бесплатная, исходный код открыт." Margin="0,10,0,18" TextWrapping="Wrap" LineHeight="21"/>
+      <Border BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="0,10">
+       <StackPanel>
+        <Button Name="StudioLink" Content="Crazy Studio  ↗" FontWeight="SemiBold" HorizontalAlignment="Left" Padding="0,4"/>
+        <TextBlock Style="{StaticResource hint}" Text="Разработка сайтов и интернет-магазинов"/>
+       </StackPanel>
+      </Border>
+      <Border BorderThickness="0,1,0,1" BorderBrush="{StaticResource Line}" Padding="0,10">
+       <StackPanel>
+        <Button Name="AuthorLink" Content="коровай.рф  ↗" FontWeight="SemiBold" HorizontalAlignment="Left" Padding="0,4"/>
+        <TextBlock Style="{StaticResource hint}" Text="Мои проекты и заметки об ИИ и автоматизации"/>
+       </StackPanel>
+      </Border>
+      <Button Name="TelegramLink" Content="Подписаться в Telegram  ↗" Margin="0,18,0,6" Style="{StaticResource primary}" Background="{StaticResource Red}"/>
+      <Button Name="GithubLink" Content="Исходный код на GitHub  ↗" FontSize="13" HorizontalAlignment="Center"/>
      </StackPanel>
     </Grid>
    </ScrollViewer>

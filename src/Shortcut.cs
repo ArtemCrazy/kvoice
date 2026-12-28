@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Automation;
 using System.Linq;
+using System.Collections.Generic;
 using Forms = System.Windows.Forms;
 
 namespace Korovai {
@@ -29,9 +30,9 @@ namespace Korovai {
             internal Input(ushort key, bool up) {type=1; vk=key; flags=up?2:0;}
         }
         readonly HwndSource source;
-        readonly Action toggle;
-        int current, mods, vk;
-        internal Shortcut(HwndSource window, Action handler) {
+        readonly Action<int> toggle;
+        Dictionary<int,int> routes=new Dictionary<int,int>();
+        internal Shortcut(HwndSource window, Action<int> handler) {
             source=window; toggle=handler;
             source.AddHook(Hook);
         }
@@ -42,27 +43,45 @@ namespace Korovai {
             return ((mods&2)>0?"Ctrl + ":"") + ((mods&1)>0?"Alt + ":"") + ((mods&4)>0?"Shift + ":"") +
                 (vk==32?"Пробел":vk>=112?"F"+(vk-111):((char)vk).ToString());
         }
-        internal bool Bind(int modifiers, int key) {
-            if (mods==modifiers && key==vk && current!=0) return true;
-            if (!Valid(key) || modifiers<1 || modifiers>7 || (key==86 && modifiers==2)) return false;
-            int next = current==1 ? 2 : 1;
-            if (!RegisterHotKey(source.Handle,next,modifiers|0x4000,key)) return false;
-            if (current!=0) UnregisterHotKey(source.Handle,current);
-            current=next; mods=modifiers; vk=key;
-            return true;
+        internal string Bind(Settings config) {
+            var next=new Dictionary<int,int>();
+            for(int style=-1;style<(config.Smart?Settings.Styles.Length:0);style++){
+                int code=style<0?config.Mods*256+config.Key:config.StyleKey(style);
+                if(style>=0 && code==0)continue;
+                int mods=code/256,key=code%256;
+                if(mods<1 || mods>7 || !Valid(key) || (key==86 && mods==2))
+                    return "Выберите другое сочетание. Ctrl + V нужно для вставки.";
+                if(next.ContainsKey(code))return Label(mods,key)+" уже назначено. Выберите другое сочетание.";
+                next.Add(code,style);
+            }
+            var added=new List<int>();
+            foreach(int code in next.Keys) {
+                if(routes.ContainsKey(code))continue;
+                if(!RegisterHotKey(source.Handle,code,(code/256)|0x4000,code%256)) {
+                    foreach(int previous in added)UnregisterHotKey(source.Handle,previous);
+                    return Label(code/256,code%256)+" занято. Выберите другое сочетание.";
+                }
+                added.Add(code);
+            }
+            foreach(int code in routes.Keys)if(!next.ContainsKey(code))UnregisterHotKey(source.Handle,code);
+            routes=next;
+            return null;
         }
         IntPtr Hook(IntPtr hwnd, int msg, IntPtr id, IntPtr lp, ref bool handled) {
-            if (msg==0x312 && id.ToInt32()==current) {
+            int style;
+            if (msg==0x312 && routes.TryGetValue(id.ToInt32(),out style)) {
+                int mods=id.ToInt32()/256;
                 handled=true;
                 // The foreground program otherwise sees a bare Alt release and can open its menu.
                 if((mods&1)!=0 && (lp.ToInt64() & 1)!=0 && GetAsyncKeyState(18)<0)
                     SendInput(2,new[]{new Input(135,false),new Input(135,true)},40);
-                toggle();
+                toggle(style);
             }
             return IntPtr.Zero;
         }
         public void Dispose() {
-            if (current!=0) UnregisterHotKey(source.Handle,current);
+            foreach(int code in routes.Keys)UnregisterHotKey(source.Handle,code);
+            routes.Clear();
             source.RemoveHook(Hook);
         }
         internal static IntPtr Focus() {
