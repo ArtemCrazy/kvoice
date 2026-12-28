@@ -1,0 +1,34 @@
+name: Build desktop
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test
+        shell: powershell
+        run: .\build.ps1 -Test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-x64
+          path: release/KorovaiDictation.exe
+          if-no-files-found: error
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Compile, verify signature and load Russian model
+        run: bash macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS-universal
+          path: release/KorovaiDictation-macOS-universal.zip
+          if-no-files-found: error
