@@ -14,6 +14,8 @@ namespace Korovai {
         internal Func<Settings,string> Apply;
         internal Settings Saved;
         bool filling;
+        readonly string[] drafts=new string[Settings.Styles.Length];
+        int selectedStyle;
         readonly int[] modifiers = { 1, 2, 6, 3, 5, 7, 4 };
         readonly System.Collections.Generic.List<int> keys = new System.Collections.Generic.List<int>();
         readonly Brush accent, ink, muted = Brushes.DimGray;
@@ -42,10 +44,23 @@ namespace Korovai {
             modList.SelectionChanged+=(s,e)=>{if(!filling)Status();};
             keyList.SelectionChanged+=(s,e)=>{if(!filling)Status();};
             Get<Button>("Save").Click += (s,e)=>Save();
+            Get<Button>("TestApi").Click += (s,e)=>TestApi();
             Get<ComboBox>("Language").ItemsSource=new[]{"Русский","English","Українська"};
             Get<ComboBox>("Language").IsSynchronizedWithCurrentItem=false;
             Get<ComboBox>("StyleChoice").ItemsSource=Settings.Styles;
-            Get<ComboBox>("StyleChoice").SelectionChanged+=(s,e)=>{if(!filling) Status();};
+            Get<ComboBox>("StyleChoice").SelectionChanged+=(s,e)=>{
+                if(filling)return;
+                int index=Get<ComboBox>("StyleChoice").SelectedIndex;
+                if(index<0)return;
+                drafts[selectedStyle]=Get<TextBox>("StylePrompt").Text;
+                selectedStyle=index;
+                Get<TextBox>("StylePrompt").Text=drafts[index];
+                Status();
+            };
+            Get<Button>("RestorePrompt").Click+=(s,e)=>{
+                Get<TextBox>("StylePrompt").Text=Settings.Templates[selectedStyle];
+                Status();
+            };
             Get<ComboBox>("Provider").ItemsSource=new[]{"DeepSeek","OpenAI","OpenRouter","Ollama","Другой"};
             Get<ComboBox>("Provider").IsSynchronizedWithCurrentItem=false;
             Get<ComboBox>("Provider").SelectionChanged += (s,e)=>{
@@ -87,6 +102,9 @@ namespace Korovai {
             Get<CheckBox>("Paste").IsChecked=Saved.Paste;
             Get<CheckBox>("Smart").IsChecked=Saved.Smart;
             Get<ComboBox>("StyleChoice").SelectedIndex=Saved.Style;
+            for(int i=0;i<drafts.Length;i++)drafts[i]=Saved.Prompt(i);
+            selectedStyle=Saved.Style;
+            Get<TextBox>("StylePrompt").Text=drafts[selectedStyle];
             Get<ComboBox>("Provider").SelectedIndex=Saved.Provider;
             Get<TextBox>("Endpoint").Text=Saved.Endpoint;
             Get<TextBox>("Model").Text=Saved.Model;
@@ -107,8 +125,8 @@ namespace Korovai {
             Get<StackPanel>("Fields").IsEnabled=enabled;
             Get<StackPanel>("Fields").Opacity=enabled ? 1 : .62;
             Get<TextBlock>("AIHint").Text=enabled ?
-                "Выбранный провайдер получит текст и отредактирует его в заданном стиле. Звук останется на ПК." :
-                "Сейчас вставляется исходная расшифровка. Включите ИИ, чтобы выбрать стиль сообщения.";
+                "Провайдер получит текст и инструкцию. Звук останется на ПК." :
+                "Включите ИИ, чтобы настроить стиль и подключение.";
             Status();
         }
         internal void Status(string error=null) {
@@ -124,8 +142,18 @@ namespace Korovai {
             Get<Button>("BasicTab").Foreground=ai ? muted : ink;
             Get<ScrollViewer>("Scroll").ScrollToTop();
         }
+        string[] ReadPrompts() {
+            drafts[selectedStyle]=Get<TextBox>("StylePrompt").Text;
+            var values=new string[drafts.Length];
+            for(int i=0;i<values.Length;i++) {
+                var text=drafts[i].Trim();
+                if(text.Length>0 && text!=Settings.Templates[i])values[i]=text;
+            }
+            return values;
+        }
         Settings ReadFields() {
             return new Settings {
+                Prompts=ReadPrompts(),
                 Mods=modifiers[Get<ComboBox>("Modifier").SelectedIndex],
                 Key=keys[Get<ComboBox>("Key").SelectedIndex],
                 Language=languages[Get<ComboBox>("Language").SelectedIndex],
@@ -142,6 +170,7 @@ namespace Korovai {
         internal bool Modified() {
             if(!Window.IsVisible)return false;
             var next=ReadFields();
+            for(int i=0;i<drafts.Length;i++)if(drafts[i].Trim()!=Saved.Prompt(i))return true;
             return next.Mods!=Saved.Mods || next.Key!=Saved.Key || next.Language!=Saved.Language ||
                 next.AutoStart!=Saved.AutoStart || next.AutoUpdate!=Saved.AutoUpdate || next.Paste!=Saved.Paste ||
                 next.Smart!=Saved.Smart || next.Style!=Saved.Style || next.Provider!=Saved.Provider ||
@@ -163,19 +192,45 @@ namespace Korovai {
             row.Children.Add(later);row.Children.Add(install);stack.Children.Add(row);dialog.Content=stack;
             return dialog.ShowDialog()==true;
         }
+        bool ValidConnection(Settings next,string secret) {
+            if(string.IsNullOrWhiteSpace(drafts[selectedStyle])){
+                Tab(true); Status("Напишите инструкцию или верните исходную."); return false;
+            }
+            try {next.Address();}
+            catch(ArgumentException ex){Tab(true);Status(ex.Message);return false;}
+            if(next.Provider<3 && string.IsNullOrWhiteSpace(secret)) {
+                Tab(true);Status("Добавьте ключ выбранного провайдера.");return false;
+            }
+            return true;
+        }
+        async void TestApi() {
+            var next=ReadFields();
+            string secret=Get<PasswordBox>("Secret").Password;
+            if(!next.Smart || !ValidConnection(next,secret))return;
+            var test=Get<Button>("TestApi");
+            test.IsEnabled=false;
+            Status("Проверяю подключение…");
+            try {
+                next.SetKey(secret);
+                const string sample="добрый день подскажите пожалуйста когда вам удобно созвониться";
+                string result=await next.Clean(sample);
+                if(Window.IsVisible && next.Endpoint==Get<TextBox>("Endpoint").Text.Trim() &&
+                   next.Model==Get<TextBox>("Model").Text.Trim() && next.Style==selectedStyle &&
+                   next.Prompt(next.Style)==Get<TextBox>("StylePrompt").Text.Trim() && Get<CheckBox>("Smart").IsChecked==true) {
+                    Status();
+                    MessageBox.Show(Window,result.Length>500?result.Substring(0,500)+"…":result,
+                        "Подключено · Пример правки",MessageBoxButton.OK,MessageBoxImage.Information);
+                } else Status();
+            } catch {Status("Проверьте адрес API, модель и ключ.");}
+            finally {test.IsEnabled=true;}
+        }
         void Save() {
             var next=ReadFields();
             string secret=Get<PasswordBox>("Secret").Password;
             if(next.Mods==2 && next.Key==86) {
                 Tab(false); Status("Ctrl + V нужно для вставки. Выберите другое сочетание."); return;
             }
-            if(next.Smart) {
-                try { next.Address(); }
-                catch(ArgumentException ex) { Tab(true); Status(ex.Message); return; }
-                if(next.Provider<3 && string.IsNullOrWhiteSpace(secret)) {
-                    Tab(true); Status("Добавьте ключ выбранного провайдера."); return;
-                }
-            }
+            if(next.Smart && !ValidConnection(next,secret))return;
             try {
                 next.SetKey(secret);
                 var error=Apply(next);

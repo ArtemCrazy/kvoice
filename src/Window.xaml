@@ -173,12 +173,19 @@
        <TextBlock Text="Редактировать текст с ИИ" Style="{StaticResource label}"/>
        <CheckBox Name="Smart" HorizontalAlignment="Right" AutomationProperties.Name="Редактировать текст с ИИ"/>
       </Grid>
-      <TextBlock Name="AIHint" Style="{StaticResource hint}" Margin="0,8,0,14"/>
+      <TextBlock Name="AIHint" Style="{StaticResource hint}" Margin="0,5,0,9"/>
       <StackPanel Name="Fields">
-       <Grid Margin="0,0,0,12">
+       <Grid Margin="0,0,0,5">
         <TextBlock Text="Стиль" VerticalAlignment="Center"/>
         <ComboBox Name="StyleChoice" Width="286" HorizontalAlignment="Right" AutomationProperties.Name="Стиль текста"/>
        </Grid>
+       <Grid>
+        <TextBlock Text="Инструкция для ИИ" VerticalAlignment="Center"/>
+        <Button Name="RestorePrompt" Content="Вернуть исходную" FontSize="12" Foreground="#B32A1D"
+          Padding="5,3" HorizontalAlignment="Right" ToolTip="Вернуть исходную инструкцию только для этого стиля"/>
+       </Grid>
+       <TextBox Name="StylePrompt" Height="76" Margin="0,3,0,8" AcceptsReturn="True" TextWrapping="Wrap"
+        VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="4000" AutomationProperties.Name="Инструкция для ИИ"/>
        <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="156"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <StackPanel Margin="0,0,10,0">
@@ -190,11 +197,19 @@
          <TextBox Name="Model" AutomationProperties.Name="Модель" MaxLength="160"/>
         </StackPanel>
        </Grid>
-       <TextBlock Text="Базовый адрес API" Margin="0,12,0,5"/>
-       <TextBox Name="Endpoint" AutomationProperties.Name="Базовый адрес API" MaxLength="1024"/>
-       <TextBlock Text="API-ключ" Margin="0,12,0,5"/>
-       <PasswordBox Name="Secret" AutomationProperties.Name="API-ключ" MaxLength="4096" Padding="9,7" BorderBrush="#C2BCB0" Background="#FFFCF6"/>
-       <TextBlock Style="{StaticResource hint}" Margin="0,6,0,0" Text="Ключ защищён учётной записью Windows. Для локальной Ollama поле можно оставить пустым."/>
+       <Grid Margin="0,9,0,0">
+        <TextBlock Text="Адрес API" VerticalAlignment="Center"/>
+        <TextBox Name="Endpoint" Margin="98,0,0,0" AutomationProperties.Name="Адрес API" MaxLength="1024"/>
+       </Grid>
+       <Grid Margin="0,8,0,0">
+        <TextBlock Text="API-ключ" VerticalAlignment="Center"/>
+        <PasswordBox Name="Secret" Margin="98,0,0,0" AutomationProperties.Name="API-ключ" MaxLength="4096" Padding="9,7" BorderBrush="#C2BCB0" Background="#FFFCF6"/>
+       </Grid>
+       <Grid Margin="0,4,0,0">
+        <TextBlock Text="Для Ollama ключ не нужен." Style="{StaticResource hint}" VerticalAlignment="Center"/>
+        <Button Name="TestApi" Content="Проверить подключение" Foreground="#B32A1D" FontSize="12" Padding="5,4" HorizontalAlignment="Right"
+         ToolTip="Отправить инструкцию и тестовую фразу провайдеру. Запрос может быть платным."/>
+       </Grid>
       </StackPanel>
      </StackPanel>
     </Grid>

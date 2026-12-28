@@ -114,7 +114,9 @@ namespace Korovai {
                 for(int i=0;i<Settings.Styles.Length;i++) {
                     styles.Style=i; instructions.Add(styles.Instruction());
                 }
-                Check(instructions.Count==4 && instructions.Any(s=>s.Contains("деловом")),"four distinct editing styles");
+                Check(instructions.Count==5 && instructions.Any(s=>s.Contains("деловом")),"five distinct editing styles");
+                var old=new JavaScriptSerializer().Deserialize<Settings>("{\"Style\":1}");
+                Check(old.Instruction().Contains("«Вы»") && old.Prompt(0)==Settings.Templates[0],"legacy settings use defaults");
                 IntPtr a=(IntPtr)13,b=(IntPtr)14;
                 Check(Shortcut.CanPaste(a,b,a,b,1) && !Shortcut.CanPaste(a,b,b,b,0) &&
                     !Shortcut.CanPaste(a,b,a,a,0) && !Shortcut.CanPaste(a,b,a,b,4) &&
@@ -166,11 +168,23 @@ namespace Korovai {
                 panel.Get<CheckBox>("AutoUpdate").IsChecked=false;
                 panel.Get<ComboBox>("StyleChoice").SelectedIndex=1;
                 Settings applied=null;
+                var prompt=panel.Get<TextBox>("StylePrompt");
+                var choice=panel.Get<ComboBox>("StyleChoice");
+                prompt.Text="Обращайся на Вы.";
+                choice.SelectedIndex=4;
+                prompt.Text="Сделай два абзаца.";
+                choice.SelectedIndex=1;
+                Check(prompt.Text=="Обращайся на Вы." && panel.Modified(),"independent unsaved style instructions");
+                panel.Get<Button>("RestorePrompt").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(prompt.Text==Settings.Templates[1],"restore only current style");
                 panel.Apply=next=>{ applied=next; return "test"; };
                 panel.Get<Button>("Save").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(applied!=null && applied.Mods==1 && applied.Key==81 && applied.AutoStart,"Alt+Q and startup apply together");
                 Check(!applied.AutoUpdate && panel.Get<TextBlock>("Version").Text.Contains(Updates.Current),"version and disabled automatic checks");
                 Check(applied.Style==1 && applied.Instruction().Contains("деловом"),"business style selected and applied");
+                var persisted=js.Deserialize<Settings>(js.Serialize(applied));
+                persisted.Style=4;
+                Check(persisted.Instruction().StartsWith("Сделай два абзаца.") && persisted.Prompt(1)==Settings.Templates[1],"edited style round trip");
                 panel.Window.Hide();
                 Check(panel.Get<PasswordBox>("Secret").Password.Length==0,"provider switch clears password");
                 panel.Get<PasswordBox>("Secret").Password="test-local";
@@ -191,6 +205,7 @@ namespace Korovai {
             try {
                 var cfg=new Settings{Smart=true,Endpoint="http://127.0.0.1:"+((IPEndPoint)listener.LocalEndpoint).Port+"/v1", Model="trial"};
                 cfg.SetKey("test-local");
+                cfg.Prompts[0]="STYLE_TEST_42";
                 var task=cfg.Clean("привет");
                 var connect=listener.AcceptTcpClientAsync();
                 if(await Task.WhenAny(connect,Task.Delay(4000))!=connect) return false;
@@ -200,6 +215,16 @@ namespace Korovai {
                     int n=await stream.ReadAsync(bytes,0,bytes.Length);
                     var headers=Encoding.UTF8.GetString(bytes,0,n);
                     if(!headers.Contains("POST /v1/chat/completions ") || !headers.Contains("Bearer test-local"))return false;
+                      while(!headers.Contains("STYLE_TEST_42") && headers.Length<8192){
+                          if(headers.Contains("100-continue")) {
+                              byte[] ack=Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");
+                              await stream.WriteAsync(ack,0,ack.Length);
+                          }
+                          n=await stream.ReadAsync(bytes,0,bytes.Length);
+                          if(n==0)return false;
+                          headers+=Encoding.UTF8.GetString(bytes,0,n);
+                      }
+                      if(!headers.Contains("STYLE_TEST_42"))return false;
                     var response=Encoding.UTF8.GetBytes("{\"choices\":[{\"message\":{\"content\":\"Привет!\"}}]}");
                     var head=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: "+response.Length+"\r\n\r\n");
                     await stream.WriteAsync(head,0,head.Length);
