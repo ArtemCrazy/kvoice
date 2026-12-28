@@ -51,7 +51,11 @@ namespace Korovai {
                 int mods=code/256,key=code%256;
                 if(mods<1 || mods>7 || !Valid(key) || (key==86 && mods==2))
                     return "Выберите другое сочетание. Ctrl + V нужно для вставки.";
-                if(next.ContainsKey(code))return Label(mods,key)+" уже назначено. Выберите другое сочетание.";
+                int owner;
+                if(next.TryGetValue(code,out owner)) {
+                    string first=owner<0 ? "Диктовка" : Settings.Styles[owner];
+                    return Label(mods,key)+" выбрано для «"+first+"» и «"+Settings.Styles[style]+"». Измените одно из сочетаний.";
+                }
                 next.Add(code,style);
             }
             var added=new List<int>();

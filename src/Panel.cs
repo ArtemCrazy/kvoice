@@ -32,7 +32,7 @@ namespace Korovai {
             using(var xaml = Assembly.GetExecutingAssembly().GetManifestResourceStream("settings.xaml"))
                 Window = (Window)XamlReader.Load(xaml);
             Saved = settings;
-            Get<TextBlock>("Version").Text="Версия "+Updates.Current;
+            Get<TextBlock>("Version").Text=Updates.Current;
             accent = (Brush)Window.Resources["Red"];
             ink = (Brush)Window.Resources["Ink"];
             Get<ScrollViewer>("Scroll").MaxHeight = Math.Max(180,SystemParameters.WorkArea.Height - 225);
@@ -200,11 +200,10 @@ namespace Korovai {
             Status();
         }
         internal void Status(string error=null) {
-            var message=error ?? (Get<CheckBox>("Smart").IsChecked==true ? "ИИ  ·  По клавишам стилей" : "");
-            Get<TextBlock>("Status").Text=message;
-            var dot=Get<Ellipse>("Dot");
-            dot.Visibility=message.Length==0 ? Visibility.Collapsed : Visibility.Visible;
-            dot.Fill=error!=null ? accent : ink;
+            bool idle=string.IsNullOrEmpty(error);
+            Get<StackPanel>("Brand").Visibility=idle ? Visibility.Visible : Visibility.Collapsed;
+            Get<Ellipse>("Dot").Visibility=idle ? Visibility.Collapsed : Visibility.Visible;
+            Get<TextBlock>("Status").Text=error ?? "";
         }
         internal void Tab(bool ai,bool about=false) {
             if((ai || about) && preview!=null && TryMic!=null)TryMic();

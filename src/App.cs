@@ -24,7 +24,7 @@ namespace Korovai {
         readonly Window window;
         readonly TextBlock caption;
         readonly System.Windows.Shapes.Rectangle[] bars=new System.Windows.Shapes.Rectangle[Microphone.Bands];
-        readonly StackPanel meter=new StackPanel{Width=35,Height=24,Orientation=Orientation.Horizontal};
+        readonly StackPanel meter=new StackPanel{Width=35,Height=24,Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,10,0)};
         readonly DispatcherTimer timer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(30) };
         readonly Stopwatch elapsed = new Stopwatch();
         readonly DispatcherTimer dismiss=new DispatcherTimer {Interval=TimeSpan.FromSeconds(2.4)};
@@ -32,7 +32,7 @@ namespace Korovai {
         internal Indicator() {
             dismiss.Tick+=(s,e)=>Hide();
             caption=new TextBlock{Foreground=Brushes.FloralWhite, VerticalAlignment=VerticalAlignment.Center,
-                FontSize=14,FontWeight=FontWeights.SemiBold,Margin=new Thickness(10,0,0,0)};
+                FontSize=14,FontWeight=FontWeights.SemiBold};
             caption.Typography.NumeralAlignment=FontNumeralAlignment.Tabular;
             var red=new SolidColorBrush(Color.FromRgb(238,72,56));
             for(int i=0;i<bars.Length;i++){
@@ -71,6 +71,7 @@ namespace Korovai {
             window.Top=rect.Bottom-76;
             foreach(var bar in bars)bar.Height=4;
             meter.Visibility=Visibility.Visible;
+            caption.Margin=new Thickness(0);
             caption.Width=39;
             source=mic; elapsed.Restart(); caption.Text="00:00"; window.Show(); timer.Start();
         }
@@ -79,6 +80,8 @@ namespace Korovai {
             window.Left+=(window.Width-216)/2;
             window.Width=216;
             meter.Visibility=Visibility.Collapsed;
+            // Centre the visible glyphs, accounting for Segoe UI's space above the line.
+            caption.Margin=new Thickness(0,0,0,3);
             caption.Width=double.NaN;
             caption.Text=label;
         }

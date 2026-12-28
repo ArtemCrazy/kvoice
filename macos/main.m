@@ -177,8 +177,10 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 
 @implementation Dictation
 - (void)note:(NSString *)message {
-    [status setStringValue:message];
-    [tray.button setToolTip:message.length ? message : @"k.voice"];
+    NSString *value=message.length ? message : [@"k.voice  " stringByAppendingString:installedVersion()];
+    [status setFrame:message.length ? NSMakeRect(24,12,312,44) : NSMakeRect(24,25,312,21)];
+    [status setStringValue:value];
+    [tray.button setToolTip:value];
 }
 - (void)warn:(NSString *)message {
     [self note:message];
@@ -189,14 +191,19 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 - (void)handleHotKey:(UInt32)code {
     if(code>0 && code<=135 && bindings[code])[self toggle:routes[code]];
 }
-- (BOOL)bind:(NSUInteger)m code:(NSUInteger)k extras:(NSArray *)extra {
-    if(m>=5 || k>=27 || (m==3 && k==22))return NO;
+- (NSString *)bind:(NSUInteger)m code:(NSUInteger)k extras:(NSArray *)extra {
+    NSString *unavailable=@"Сочетание занято. Выберите другое.";
+    if(m>=5 || k>=27 || (m==3 && k==22))return unavailable;
     int desired[136]={0};
     desired[1+m*27+k]=-1;
     for(NSUInteger i=0;i<[extra count];i++) {
         NSUInteger code=[extra[i] unsignedIntegerValue];
         if(!code)continue;
-        if(code>135 || code==1+3*27+22 || desired[code])return NO;
+        if(code>135 || code==1+3*27+22)return unavailable;
+        if(desired[code]) {
+            NSString *first=desired[code]<0 ? @"Диктовка" : styles[desired[code]-1];
+            return [NSString stringWithFormat:@"У «%@» и «%@» одинаковые клавиши. Измените одно из сочетаний.",first,styles[i]];
+        }
         desired[code]=(int)i+1;
     }
     EventHotKeyRef added[136]={0};
@@ -205,7 +212,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         EventHotKeyID ident={0x4b444943,code};
         if(RegisterEventHotKey(codes[(code-1)%27],modifiers[(code-1)/27],ident,GetApplicationEventTarget(),0,&added[code])){
             for(int i=1;i<=135;i++)if(added[i])UnregisterEventHotKey(added[i]);
-            return NO;
+            return unavailable;
         }
     }
     for(int i=1;i<=135;i++){
@@ -213,10 +220,10 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         if(added[i])bindings[i]=added[i];
         routes[i]=desired[i]>0?desired[i]-1:-1;
     }
-    return YES;
+    return nil;
 }
 - (BOOL)bindSaved {
-    return [self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:[cfg[@"ai"] boolValue]?savedKeys(cfg):nil];
+    return [self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:[cfg[@"ai"] boolValue]?savedKeys(cfg):nil]==nil;
 }
 - (void)show:(id)sender {
     if([window isVisible]) {
@@ -347,7 +354,8 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     if(![self validConnection])return;
     NSString *url=[endpoint stringValue], *value=[password stringValue];
     NSUInteger p=[provider indexOfSelectedItem], m=[modifier indexOfSelectedItem], k=[key indexOfSelectedItem];
-    if(![self bind:m code:k extras:[smart state]?styleKeys:nil]){[self note:@"Сочетание занято или повторяется."];return;}
+    NSString *conflict=[self bind:m code:k extras:[smart state]?styleKeys:nil];
+    if(conflict){[self note:conflict];return;}
     if(![value isEqualToString:secret] || ![url isEqualToString:cfg[@"url"]]) {
         if(!storeKey(url,value)) {
             [self bindSaved];
@@ -358,7 +366,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     cfg=@{@"mod":@(m),@"key":@(k),@"styleKeys":[styleKeys copy],@"lang":@([language indexOfSelectedItem]),@"paste":@([paste state]),@"noUpdates":@(![automatic state]),
           @"ai":@([smart state]),@"style":@([style indexOfSelectedItem]),@"prompts":[drafts copy],@"provider":@(p),@"url":url,@"model":[model stringValue],@"hasKey":@([value length]>0)};
     [[NSUserDefaults standardUserDefaults] setObject:cfg forKey:@"preferences"];
-    [self note:[smart state]?@"ИИ  ·  По клавишам стилей":@""];
+    [self note:@""];
     [window orderOut:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)notification {restoreOutput(&playback);}
@@ -414,8 +422,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     NSImageView *logo=[[NSImageView alloc] initWithFrame:NSMakeRect(24,397,44,44)];
     [logo setImage:[[NSImage alloc] initWithContentsOfFile:iconFile]];
     [v addSubview:logo];
-    [label(v,@"k.voice",NSMakeRect(82,414,350,34),25) setFont:[NSFont fontWithName:@"Georgia-Bold" size:25] ?: [NSFont systemFontOfSize:25]];
-    label(v,@"Голосовая диктовка",NSMakeRect(83,393,350,22),13);
+    [label(v,@"Голосовая диктовка",NSMakeRect(82,403,350,32),22) setFont:[NSFont fontWithName:@"Georgia-Bold" size:22] ?: [NSFont systemFontOfSize:22]];
     mainTab=button(v,@"Диктовка",NSMakeRect(20,354,115,34),self,@selector(tab:));
     aiTab=button(v,@"Стиль текста с ИИ",NSMakeRect(136,354,180,34),self,@selector(tab:));
     aboutTab=button(v,@"Об авторе",NSMakeRect(317,354,128,34),self,@selector(tab:));
@@ -442,11 +449,9 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     language=popup(basic,@[@"Русский",@"English",@"Українська"],NSMakeRect(228,124,190,32));
     paste=[NSButton checkboxWithTitle:@"Вставлять текст автоматически" target:nil action:NULL];
     [paste setFrame:NSMakeRect(0,92,416,28)];[basic addSubview:paste];
-    label(basic,@"Копия текста останется в буфере обмена.",NSMakeRect(0,70,418,22),13);
     automatic=[NSButton checkboxWithTitle:@"Проверять обновления" target:nil action:NULL];
-    [automatic setFrame:NSMakeRect(0,35,416,28)];[basic addSubview:automatic];
-    label(basic,[@"Версия " stringByAppendingString:installedVersion()],NSMakeRect(0,3,166,22),13);
-    updateButton=button(basic,@"Проверить обновления",NSMakeRect(182,0,236,30),self,@selector(checkNow:));
+    [automatic setFrame:NSMakeRect(0,56,416,28)];[basic addSubview:automatic];
+    updateButton=button(basic,@"Проверить обновления",NSMakeRect(182,18,236,30),self,@selector(checkNow:));
     smart=[NSButton checkboxWithTitle:@"Редактировать текст с ИИ" target:self action:@selector(enable:)];
     [smart setFrame:NSMakeRect(0,241,416,28)]; [advanced addSubview:smart];
     label(advanced,@"ИИ получит только текст.",NSMakeRect(0,216,205,23),13);
@@ -487,7 +492,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
             self->ready=models!=NULL;
             if(!self->ready)[self warn:@"Не удалось загрузить TinyASR."];
             else if(!bound)[self note:@"Сочетание занято. Выберите другое."];
-            else [self note:[self->cfg[@"ai"] boolValue]?@"ИИ  ·  По клавишам стилей":@""];
+            else [self note:@""];
         });
     });
 }

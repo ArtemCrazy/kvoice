@@ -107,10 +107,7 @@
       <Path Data="M1,9 L1,10 A7,7 0 0 0 15,10 L15,9 M8,17 L8,21 M5,21 L11,21"
         Stroke="{StaticResource Red}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
      </Canvas>
-     <StackPanel VerticalAlignment="Center">
-      <TextBlock FontFamily="Georgia" FontWeight="Bold" FontSize="25"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Text="voice"/></TextBlock>
-      <TextBlock Text="Голосовая диктовка" Style="{StaticResource hint}" Margin="1,1,0,0"/>
-     </StackPanel>
+     <TextBlock Text="Голосовая диктовка" VerticalAlignment="Center" FontFamily="Georgia" FontWeight="Bold" FontSize="22"/>
     </StackPanel>
     <Button Name="Hide" ToolTip="Свернуть в трей" AutomationProperties.Name="Свернуть в трей" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="10" Margin="0,0,-8,0">
      <Path Data="M0,0 L13,13 M13,0 L0,13" Stroke="#121212" StrokeThickness="1.6"/>
@@ -166,7 +163,6 @@
        <TextBlock Text="Вставлять текст автоматически" Style="{StaticResource label}"/>
        <CheckBox Name="Paste" HorizontalAlignment="Right" AutomationProperties.Name="Вставлять текст автоматически"/>
       </Grid>
-      <TextBlock Style="{StaticResource hint}" Margin="0,5,0,0" Text="Копия текста останется в буфере обмена."/>
       <Grid Margin="0,12,0,0">
        <TextBlock Text="Запускать вместе с Windows" Style="{StaticResource label}"/>
        <CheckBox Name="AutoStart" HorizontalAlignment="Right" AutomationProperties.Name="Запускать вместе с Windows"/>
@@ -175,10 +171,7 @@
        <TextBlock Text="Проверять обновления" Style="{StaticResource label}"/>
        <CheckBox Name="AutoUpdate" HorizontalAlignment="Right" AutomationProperties.Name="Проверять обновления"/>
       </Grid>
-      <DockPanel Margin="0,6,0,0" LastChildFill="False">
-       <TextBlock Name="Version" Style="{StaticResource hint}" VerticalAlignment="Center"/>
-       <Button Name="CheckUpdate" DockPanel.Dock="Right" Style="{StaticResource TabLink}" FontSize="13" Padding="0,4" Foreground="#B32A1D" Content="Проверить обновления"/>
-      </DockPanel>
+      <Button Name="CheckUpdate" HorizontalAlignment="Right" Margin="0,6,0,0" Style="{StaticResource TabLink}" FontSize="13" Padding="0,4" Foreground="#B32A1D" Content="Проверить обновления"/>
      </StackPanel>
      <StackPanel Name="AI" Visibility="Collapsed" Margin="0,14,0,0">
       <Grid>
@@ -261,7 +254,11 @@
     <DockPanel>
      <Button Name="Save" Content="Готово" DockPanel.Dock="Right" Style="{StaticResource primary}" MinWidth="106"/>
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-      <Ellipse Name="Dot" Width="8" Height="8" Fill="#121212" Margin="0,0,9,0"/>
+      <StackPanel Name="Brand" Orientation="Horizontal">
+       <TextBlock FontFamily="Georgia" FontWeight="Bold" FontSize="16"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Text="voice"/></TextBlock>
+       <TextBlock Name="Version" Style="{StaticResource hint}" Margin="9,0,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+      <Ellipse Name="Dot" Width="8" Height="8" Fill="{StaticResource Red}" Margin="0,0,9,0" Visibility="Collapsed"/>
       <TextBlock Name="Status" Style="{StaticResource hint}" MaxWidth="265"/>
      </StackPanel>
     </DockPanel>

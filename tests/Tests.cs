@@ -91,6 +91,22 @@ namespace Korovai {
             mic.Measure(new float[1024],1024);mic.Measure(new float[1024],1024);
             for(int i=0;i<6;i++)indicator.Refresh();
             Check(bars.All(b=>b.Height<5),"meter returns to rest in 180 ms");
+            var badge=(Window)typeof(Indicator).GetField("window",flags).GetValue(indicator);
+            var body=(Border)badge.Content;
+            foreach(string label in new[]{"Распознаю…","Редактирую…"}) {
+                indicator.Wait(label);
+                body.Measure(new System.Windows.Size(216,44));
+                body.Arrange(new Rect(0,0,216,44));
+                body.UpdateLayout();
+                var bitmap=new RenderTargetBitmap(216,44,96,96,PixelFormats.Pbgra32);
+                bitmap.Render(body);
+                var pixels=new byte[216*44*4];
+                bitmap.CopyPixels(pixels,216*4,0);
+                var ink=Enumerable.Range(0,216*44).Where(i=>pixels[i*4+2]>100).ToArray();
+                int dx=ink.Min(i=>i%216)+ink.Max(i=>i%216)-215;
+                int dy=ink.Min(i=>i/216)+ink.Max(i=>i/216)-43;
+                Check(Math.Abs(dx)<=2 && Math.Abs(dy)<=2,"centred "+label+" offsets "+dx/2.0+", "+dy/2.0);
+            }
             foreach(string tone in new[]{"start.wav","stop.wav"}){
                 using(var stream=typeof(App).Assembly.GetManifestResourceStream(tone))
                 using(var player=new System.Media.SoundPlayer(stream)){
@@ -165,7 +181,13 @@ namespace Korovai {
                     SendMessage(handle,0x312,(IntPtr)(7*256+119),IntPtr.Zero);
                     Check(routed==1 && combo.ForStyle(routed).Instruction().Contains("деловом"),"business shortcut");
                     combo.StyleKeys[1]=7*256+120;
-                    Check(shortcut.Bind(combo)!=null,"reject duplicate style shortcuts");
+                    var conflict=shortcut.Bind(combo);
+                    Check(conflict!=null && conflict.Contains("Деловой") && conflict.Contains("Разговорный")
+                        && conflict.Contains("F9"),"identify both conflicting styles and their shortcut");
+                    combo.StyleKeys[1]=7*256+121;
+                    conflict=shortcut.Bind(combo);
+                    Check(conflict!=null && conflict.Contains("Диктовка") && conflict.Contains("Деловой")
+                        && conflict.Contains("F10"),"identify conflicts with plain dictation");
                     SendMessage(handle,0x312,(IntPtr)(7*256+120),IntPtr.Zero);
                     Check(routed==2 && combo.ForStyle(routed).Smart && combo.Style==0,"independent chat style after rejected change");
                     combo.Smart=false;
@@ -186,9 +208,13 @@ namespace Korovai {
                 panel.Get<CheckBox>("Smart").IsChecked=false;
                 panel.Status();
                 var dot=panel.Get<System.Windows.Shapes.Ellipse>("Dot");
-                Check(!dot.IsVisible && panel.Get<TextBlock>("Status").Text=="","quiet footer");
+                var version=panel.Get<TextBlock>("Version");
+                Check(version.IsVisible && version.Text==Updates.Current && !dot.IsVisible && panel.Get<TextBlock>("Status").Text=="","version in footer");
+                panel.Get<CheckBox>("Smart").IsChecked=true;
+                Check(version.IsVisible && panel.Get<TextBlock>("Status").Text=="","same footer with AI enabled");
                 panel.Status("Ошибка");
-                Check(dot.IsVisible && panel.Get<TextBlock>("Status").Text=="Ошибка","footer shows errors");
+                Check(!version.IsVisible && dot.IsVisible && panel.Get<TextBlock>("Status").Text=="Ошибка","footer shows errors");
+                panel.Get<CheckBox>("Smart").IsChecked=false;
                 panel.Status();
                 panel.Tab(false);
                 int clicks=0;panel.TryMic=()=>clicks++;
