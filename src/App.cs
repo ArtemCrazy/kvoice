@@ -85,7 +85,7 @@ namespace Korovai {
             caption.Width=double.NaN;
             caption.Text=label;
         }
-        internal void Message(string label,bool autoHide=true) {
+        internal void Message(string label) {
             dismiss.Stop();
             Wait(label);
             var area=SystemParameters.WorkArea;
@@ -93,7 +93,7 @@ namespace Korovai {
             window.Left=area.Left+(area.Width-window.Width)/2;
             window.Top=area.Bottom-76;
             window.Show();
-            if(autoHide)dismiss.Start();
+            dismiss.Start();
         }
         internal void Hide() {dismiss.Stop();timer.Stop(); window.Hide(); source=null;}
     }
@@ -276,33 +276,6 @@ namespace Korovai {
             tray.Icon=normal;
             indicator.Hide();
         }
-        async Task EditSelection(int index) {
-            var window=Shortcut.GetForegroundWindow();
-            var control=Shortcut.Focus();
-            if(window==settingsWindow || window==IntPtr.Zero || control==IntPtr.Zero) {
-                indicator.Message("Выделите текст в другом окне.");return;
-            }
-            busy=true;
-            try {
-                var read=Task.Run((Func<Shortcut.Field>)Shortcut.Field.SelectionSnapshot);
-                if(await Task.WhenAny(read,Task.Delay(800))!=read || read.Result==null ||
-                    window!=Shortcut.GetForegroundWindow() || control!=Shortcut.Focus()) {
-                    if(!exiting)indicator.Message("Нет доступного выделения до 20 000 знаков.");
-                    return;
-                }
-                if(exiting)return;
-                indicator.Message("Редактирую…",false);
-                var style=settings.ForStyle(index);
-                string result=await style.Clean(read.Result.Selected);
-                if(exiting)return;
-                string hint=await Shortcut.Insert(result,settings.Paste,window,control,null,read.Result);
-                if(hint==null)indicator.Hide();else indicator.Message(hint);
-            } catch(System.Runtime.InteropServices.ExternalException) {
-                if(!exiting)indicator.Message("Не удалось скопировать результат.");
-            } catch(Exception e) {
-                if(!exiting)indicator.Message(ApiError.Describe(e));
-            } finally {busy=false;Announce();}
-        }
         async void Toggle(int style) {
             if(exiting) return;
             if(mic!=null) {
@@ -317,7 +290,6 @@ namespace Korovai {
                 return;
             }
             if(busy) return;
-            if(style>=Shortcut.Selection){await EditSelection(style-Shortcut.Selection);return;}
             if(loading==null || loading.IsFaulted) {Notify("Модель недоступна. Перезапустите приложение.");return;}
             busy=true;
             testingMic=style==-2;

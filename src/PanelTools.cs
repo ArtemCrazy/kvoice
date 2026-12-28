@@ -10,10 +10,10 @@ namespace Korovai {
         readonly DictationHistory history=new DictationHistory(Settings.Home);
         readonly List<Tuple<TextBox,TextBox>> rows=new List<Tuple<TextBox,TextBox>>();
         bool switching;
-        int previousVoice,previousSelection;
+        int previousVoice;
         Action swap;
 
-        void InitTools(List<string> mods) {
+        void InitTools() {
             Get<Button>("WordsTab").Click+=(s,e)=>Library(false);
             Get<Button>("HistoryTab").Click+=(s,e)=>Library(true);
             Get<Button>("AddRule").Click+=(s,e)=>AddRow(new Replacement(),true);
@@ -26,33 +26,29 @@ namespace Korovai {
             var device=Get<ComboBox>("InputDevice");
             device.DropDownOpened+=(s,e)=>Devices(CurrentDevice);
             device.SelectionChanged+=(s,e)=>device.ToolTip=device.SelectedItem;
-            Get<ComboBox>("SelectionMod").ItemsSource=new List<string>(mods);
-            Get<ComboBox>("SelectionKey").ItemsSource=keys.ConvertAll(v=>Shortcut.Label(0,v));
-            Get<ComboBox>("SelectionMod").SelectionChanged+=(s,e)=>Get<ComboBox>("SelectionKey").IsEnabled=Get<ComboBox>("SelectionMod").SelectedIndex>0;
-            foreach(string name in new[]{"StyleKey","StyleMod","SelectionKey","SelectionMod"})
+            foreach(string name in new[]{"StyleKey","StyleMod"})
                 Get<ComboBox>(name).SelectionChanged+=(s,e)=>BindingsChanged();
             Get<Button>("Swap").Click+=(s,e)=>{if(swap!=null)swap();};
             Get<Button>("NewStyle").Click+=(s,e)=>{
                 StoreStyle();
                 selectedStyle=names.Length;
                 Array.Resize(ref names,selectedStyle+1);
-                Array.Resize(ref styleKeys,names.Length);Array.Resize(ref selectionKeys,names.Length);
+                Array.Resize(ref styleKeys,names.Length);
                 Array.Resize(ref drafts,names.Length);
                 names[selectedStyle]="Стиль "+(selectedStyle+1);
                 drafts[selectedStyle]=Saved.DefaultPrompt(selectedStyle);
-                ShowStyle();
+                ShowStyle();AiPage("StyleEditor");
                 Get<TextBox>("StyleName").Focus();Get<TextBox>("StyleName").SelectAll();
             };
             Get<Button>("DeleteStyle").Click+=(s,e)=>{
                 if(selectedStyle<Settings.Styles.Length)return;
                 names=RemoveSelected(names);styleKeys=RemoveSelected(styleKeys);
-                selectionKeys=RemoveSelected(selectionKeys);drafts=RemoveSelected(drafts);
-                selectedStyle--;ShowStyle();
+                drafts=RemoveSelected(drafts);
+                selectedStyle--;ShowStyle();AiPage("StylesHome");
             };
             Get<TextBox>("StyleName").TextChanged+=(s,e)=>{
                 if(switching || filling)return;
                 names[selectedStyle]=Get<TextBox>("StyleName").Text.Trim();
-                RefreshNames();BindingsChanged();
             };
         }
         T[] RemoveSelected<T>(T[] values) {return values.Where((v,i)=>i!=selectedStyle).ToArray();}
@@ -135,71 +131,57 @@ namespace Korovai {
         void StoreStyle() {
             drafts[selectedStyle]=Get<TextBox>("StylePrompt").Text;
             styleKeys[selectedStyle]=ReadKey("Style");
-            selectionKeys[selectedStyle]=ReadKey("Selection");
         }
-        void RefreshNames() {
-            bool previous=switching;switching=true;
-            var choice=Get<ComboBox>("StyleChoice");
-            choice.ItemsSource=names.ToArray();choice.SelectedIndex=selectedStyle;
-            switching=previous;
+        internal void EditStyle(int index) {
+            StoreStyle();
+            selectedStyle=index;
+            ShowStyle();AiPage("StyleEditor");
         }
         void ShowStyle() {
             switching=true;
-            RefreshNames();
             Get<TextBox>("StyleName").Text=names[selectedStyle];
             Get<Button>("DeleteStyle").Visibility=selectedStyle<Settings.Styles.Length?Visibility.Collapsed:Visibility.Visible;
             ShowKey("Style",previousVoice=styleKeys[selectedStyle]);
-            ShowKey("Selection",previousSelection=selectionKeys[selectedStyle]);
             Get<TextBox>("StylePrompt").Text=drafts[selectedStyle];
             switching=false;BindingsChanged();
         }
         static string FormatKey(int key) {return key==0?"—":Shortcut.Label(key/256,key%256);}
+        void ShowBindings() {
+            var list=Get<StackPanel>("BindingsList");list.Children.Clear();
+            for(int i=0;i<names.Length;i++) {
+                var line=new DockPanel{Width=410};
+                var arrow=new TextBlock{Text="›",FontSize=19,Foreground=muted,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14,0,0,0)};
+                DockPanel.SetDock(arrow,Dock.Right);line.Children.Add(arrow);
+                var binding=new Border{Background=(Brush)Window.Resources["Line"],CornerRadius=new CornerRadius(4),
+                    Padding=new Thickness(8,3,8,3),Child=new TextBlock{Text=styleKeys[i]==0?"Назначить":FormatKey(styleKeys[i]),FontSize=13}};
+                DockPanel.SetDock(binding,Dock.Right);line.Children.Add(binding);
+                line.Children.Add(new TextBlock{Text=names[i],FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis});
+                int index=i;
+                var item=new Button{Content=line,Padding=new Thickness(0,7,0,7)};
+                System.Windows.Automation.AutomationProperties.SetName(item,names[i]+" · "+FormatKey(styleKeys[i]));
+                item.Click+=(s,e)=>EditStyle(index);
+                list.Children.Add(new Border{BorderThickness=new Thickness(0,1,0,0),BorderBrush=(Brush)Window.Resources["Line"],Child=item});
+            }
+        }
         void BindingsChanged() {
             if(filling || switching)return;
             StoreStyle();
-            var list=Get<StackPanel>("BindingsList");list.Children.Clear();
             var button=Get<Button>("Swap");
             button.Visibility=Visibility.Collapsed;swap=null;
-            var all=new Settings{Names=names};
-            int main=modifiers[Get<ComboBox>("Modifier").SelectedIndex]*256+keys[Get<ComboBox>("Key").SelectedIndex];
-            list.Children.Add(new TextBlock{Text="Диктовка без ИИ   "+FormatKey(main),Margin=new Thickness(0,3,0,6)});
-            var header=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,0,2)};
-            header.Children.Add(new TextBlock{Text="Стиль",Width=178,Foreground=muted});
-            header.Children.Add(new TextBlock{Text="Голос",Width=121,Foreground=muted});
-            header.Children.Add(new TextBlock{Text="Выделение",Width=121,Foreground=muted});
-            list.Children.Add(header);
-            for(int i=0;i<names.Length;i++) {
-                var line=new StackPanel{Orientation=Orientation.Horizontal};
-                line.Children.Add(new TextBlock{Text=names[i],Width=178,TextTrimming=TextTrimming.CharacterEllipsis});
-                line.Children.Add(new TextBlock{Text=FormatKey(styleKeys[i]),Width=121,TextWrapping=TextWrapping.Wrap});
-                line.Children.Add(new TextBlock{Text=FormatKey(selectionKeys[i]),Width=121,TextWrapping=TextWrapping.Wrap});
-                int index=i;
-                var item=new Button{Content=line,Padding=new Thickness(0,4,0,4),Foreground=i==selectedStyle?accent:ink};
-                item.Click+=(s,e)=>Get<ComboBox>("StyleChoice").SelectedIndex=index;
-                list.Children.Add(item);
-            }
-            foreach(bool editing in new[]{false,true}) {
-                int[] current=editing?selectionKeys:styleKeys;
-                int old=editing?previousSelection:previousVoice;
-                int key=current[selectedStyle];
-                if(key==0)continue;
-                foreach(bool otherEditing in new[]{false,true}) {
-                    int[] other=otherEditing?selectionKeys:styleKeys;
-                    int owner=Array.FindIndex(other,x=>x==key);
-                    if(other==current && owner==selectedStyle)owner=Array.FindIndex(other,selectedStyle+1,x=>x==key);
-                    if(owner<0)continue;
-                    string name=Shortcut.RouteName(all,owner+(otherEditing?Shortcut.Selection:0));
-                    button.Content=new TextBlock{Text=FormatKey(key)+" у «"+name+"» · "+(old==0?"Переназначить":"Поменять местами"),
-                        MaxWidth=412,TextWrapping=TextWrapping.Wrap};
-                    button.Visibility=Visibility.Visible;
-                    swap=()=>{other[owner]=old;ShowStyle();Status();};
-                    return;
-                }
-            }
+            int key=styleKeys[selectedStyle];
+            if(key==0)return;
+            int owner=Array.IndexOf(styleKeys,key);
+            if(owner==selectedStyle)owner=Array.IndexOf(styleKeys,key,selectedStyle+1);
+            if(owner<0)return;
+            int old=previousVoice==key?0:previousVoice;
+            button.Content=new TextBlock{Text=FormatKey(key)+" у «"+names[owner]+"» · "+(old==0?"Переназначить":"Поменять местами"),
+                MaxWidth=412,TextWrapping=TextWrapping.Wrap};
+            button.Visibility=Visibility.Visible;
+            swap=()=>{styleKeys[owner]=old;ShowStyle();Status();};
         }
         bool ToolsModified(Settings next) {
             return next.KeepHistory!=Saved.KeepHistory || next.InputDevice!=Saved.InputDevice ||
-                !next.Names.SequenceEqual(Saved.Names) || !next.SelectionKeys.SequenceEqual(Saved.SelectionKeys) ||
+                !next.Names.SequenceEqual(Saved.Names) ||
                 !next.Dictionary.Select(x=>Tuple.Create(x.From,x.To)).SequenceEqual((Saved.Dictionary??new Replacement[0]).Select(x=>Tuple.Create(x.From,x.To)));
         }
         bool ValidateTools(Settings next) {
@@ -208,7 +190,7 @@ namespace Korovai {
             var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for(int i=0;i<names.Length;i++) {
                 if(names[i].Length>0 && used.Add(names[i]) && !string.IsNullOrWhiteSpace(drafts[i]))continue;
-                Tab(true);Get<ComboBox>("StyleChoice").SelectedIndex=i;
+                Tab(true);EditStyle(i);
                 Status("У каждого стиля должны быть уникальное название и инструкция.");return false;
             }
             return true;

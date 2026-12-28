@@ -81,21 +81,73 @@
     <Grid>
      <ToggleButton Focusable="False" Cursor="Hand" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
       <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
-       <Border Background="#FFFCF6" BorderBrush="#C2BCB0" BorderThickness="1" CornerRadius="5">
-        <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Stroke="#121212" StrokeThickness="1.4" Data="M0 0 L5 5 10 0"/>
+       <Border Name="Box" Background="#FFFCF6" BorderBrush="#C2BCB0" BorderThickness="1" CornerRadius="6">
+        <Path Name="Arrow" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Stroke="#121212" StrokeThickness="1.4" Data="M0 0 L5 5 10 0"/>
        </Border>
+       <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#827B72"/></Trigger>
+        <Trigger Property="IsChecked" Value="True">
+         <Setter TargetName="Box" Property="BorderBrush" Value="#827B72"/>
+         <Setter TargetName="Arrow" Property="Data" Value="M0 5 L5 0 10 5"/>
+         <Setter TargetName="Arrow" Property="Stroke" Value="{StaticResource Red}"/>
+        </Trigger>
+       </ControlTemplate.Triggers>
       </ControlTemplate></ToggleButton.Template>
      </ToggleButton>
      <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" Margin="10,7,32,7" IsHitTestVisible="False"/>
-     <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
-      <Border Background="#FFFCF6" BorderBrush="#C2BCB0" BorderThickness="1" MinWidth="{TemplateBinding ActualWidth}" Padding="3">
-       <ScrollViewer MaxHeight="200"><ItemsPresenter/></ScrollViewer>
+     <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True" Focusable="False">
+      <Border Background="#FFFCF6" CornerRadius="8" BorderBrush="#C2BCB0" BorderThickness="1" MinWidth="{TemplateBinding ActualWidth}" Padding="4">
+       <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+        <ScrollViewer.Resources>
+         <Style TargetType="ScrollBar">
+          <Setter Property="Width" Value="9"/>
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+           <Track Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True" Margin="3,3,0,3">
+            <Track.Resources>
+             <Style TargetType="RepeatButton">
+              <Setter Property="Focusable" Value="False"/>
+              <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
+             </Style>
+            </Track.Resources>
+            <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+            <Track.Thumb><Thumb MinHeight="18" Width="4"><Thumb.Template><ControlTemplate TargetType="Thumb">
+             <Border Background="#BEB7AA" CornerRadius="2"/>
+            </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+            <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+           </Track>
+          </ControlTemplate></Setter.Value></Setter>
+         </Style>
+        </ScrollViewer.Resources>
+        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+       </ScrollViewer>
       </Border>
      </Popup>
     </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.52"/></Trigger>
+    </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style TargetType="ComboBoxItem"><Setter Property="Padding" Value="9,6"/></Style>
+  <Style TargetType="ComboBoxItem">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+    <Border Name="Row" Background="Transparent" CornerRadius="5" Padding="8,7" Margin="0,1">
+     <Grid>
+      <ContentPresenter Margin="0,0,20,0"/>
+      <Path Name="Tick" Visibility="Hidden" HorizontalAlignment="Right" VerticalAlignment="Center" Data="M0 5 L4 9 L11 1"
+       Stroke="{StaticResource Red}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+     </Grid>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="#F0EBE1"/></Trigger>
+     <Trigger Property="IsSelected" Value="True">
+      <Setter TargetName="Row" Property="Background" Value="#FBE5DE"/>
+      <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+     </Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
  </Window.Resources>
  <Border BorderThickness="1" BorderBrush="#BBB5AA" Background="#F3EFE6">
   <StackPanel Margin="26,0">
@@ -185,15 +237,20 @@
      </StackPanel>
      <StackPanel Name="AI" Visibility="Collapsed" Margin="0,14,0,0">
       <Grid>
-       <TextBlock Text="Редактировать текст с ИИ" Style="{StaticResource label}"/>
-       <CheckBox Name="Smart" HorizontalAlignment="Right" AutomationProperties.Name="Редактировать текст с ИИ"/>
+       <TextBlock Text="Стили диктовки с ИИ" Style="{StaticResource label}"/>
+       <CheckBox Name="Smart" HorizontalAlignment="Right" AutomationProperties.Name="Стили диктовки с ИИ"/>
       </Grid>
-      <TextBlock Name="AIHint" Style="{StaticResource hint}" Margin="0,5,0,9"/>
-      <StackPanel Name="Fields">
-       <Grid Margin="0,0,0,5">
-        <ComboBox Name="StyleChoice" Width="286" HorizontalAlignment="Left" AutomationProperties.Name="Стиль текста"/>
-        <Button Name="NewStyle" Content="+ Новый стиль" HorizontalAlignment="Right" Padding="5,4" Foreground="#B32A1D"/>
+      <TextBlock Name="AIHint" Style="{StaticResource hint}" Margin="0,5,0,12"/>
+      <StackPanel Name="StylesHome">
+       <Grid Margin="0,2,0,9">
+        <TextBlock Name="ServiceName" VerticalAlignment="Center" FontWeight="SemiBold"/>
+        <Button Name="ChangeService" Content="Настроить подключение" Foreground="#B32A1D" HorizontalAlignment="Right" FontSize="13" Padding="2,4"/>
        </Grid>
+       <StackPanel Name="BindingsList"/>
+       <Button Name="NewStyle" Content="+ Новый стиль" HorizontalAlignment="Left" Padding="0,10" Foreground="#B32A1D"/>
+      </StackPanel>
+      <StackPanel Name="StyleEditor">
+       <Button Name="StyleBack" Content="‹  Все стили" HorizontalAlignment="Left" Foreground="#B32A1D" Padding="0,5" Margin="0,0,0,9"/>
        <Grid Margin="0,0,0,6">
         <TextBlock Text="Название" VerticalAlignment="Center"/>
         <DockPanel Width="286" HorizontalAlignment="Right">
@@ -202,60 +259,40 @@
         </DockPanel>
        </Grid>
        <Grid Margin="0,0,0,4">
-        <TextBlock Text="Диктовать" VerticalAlignment="Center"/>
+        <TextBlock Text="Горячая клавиша" VerticalAlignment="Center"/>
         <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
          <ComboBox Name="StyleMod" Width="176" AutomationProperties.Name="Модификатор стиля"/>
          <TextBlock Text="+" Margin="8,0" VerticalAlignment="Center"/>
          <ComboBox Name="StyleKey" Width="84" AutomationProperties.Name="Клавиша стиля"/>
         </StackPanel>
        </Grid>
-       <Grid Margin="0,0,0,4">
-        <TextBlock Text="Для выделения" VerticalAlignment="Center"/>
-        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
-         <ComboBox Name="SelectionMod" Width="176" AutomationProperties.Name="Модификатор выделения"/>
-         <TextBlock Text="+" Margin="8,0" VerticalAlignment="Center"/>
-         <ComboBox Name="SelectionKey" Width="84" AutomationProperties.Name="Клавиша выделения"/>
-        </StackPanel>
-       </Grid>
        <Button Name="Swap" Visibility="Collapsed" HorizontalAlignment="Left" Padding="0,5" Foreground="#B32A1D" FontSize="13"/>
-       <Expander Name="Bindings" Header="Все сочетания" FontSize="13" Margin="0,3,0,7">
-        <StackPanel Name="BindingsList" Margin="0,4,0,0"/>
-       </Expander>
        <Grid>
         <TextBlock Text="Инструкция для ИИ" VerticalAlignment="Center"/>
         <Button Name="RestorePrompt" Content="Вернуть исходную" FontSize="12" Foreground="#B32A1D"
           Padding="5,3" HorizontalAlignment="Right" ToolTip="Вернуть исходную инструкцию только для этого стиля"/>
        </Grid>
-       <TextBox Name="StylePrompt" Height="72" Margin="0,3,0,8" AcceptsReturn="True" TextWrapping="Wrap"
+       <TextBox Name="StylePrompt" Height="116" Margin="0,4,0,10" AcceptsReturn="True" TextWrapping="Wrap"
         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="4000" AutomationProperties.Name="Инструкция для ИИ"/>
-       <Expander Name="Connection" Header="Подключение к ИИ" Margin="0,4,0,6">
-        <StackPanel Margin="0,8,0,0">
-       <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="156"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <StackPanel Margin="0,0,10,0">
-         <TextBlock Text="Провайдер" Margin="0,0,0,5"/>
-         <ComboBox Name="Provider" AutomationProperties.Name="Провайдер"/>
-        </StackPanel>
-        <StackPanel Grid.Column="1">
-         <TextBlock Text="Модель" Margin="0,0,0,5"/>
+      </StackPanel>
+      <StackPanel Name="Connection">
+       <TextBlock Text="Провайдер" Margin="0,0,0,5"/>
+       <ComboBox Name="Provider" AutomationProperties.Name="Провайдер"/>
+       <TextBlock Name="KeyLabel" Text="API-ключ" Margin="0,12,0,5"/>
+       <PasswordBox Name="Secret" AutomationProperties.Name="API-ключ" MaxLength="4096" Padding="9,7" BorderBrush="#C2BCB0" Background="#FFFCF6"/>
+       <Expander Name="Advanced" Header="Модель и адрес API" Margin="0,12,0,6" FontSize="13">
+        <StackPanel>
+         <TextBlock Text="Модель" Margin="0,8,0,4"/>
          <TextBox Name="Model" AutomationProperties.Name="Модель" MaxLength="160"/>
-        </StackPanel>
-       </Grid>
-       <Grid Margin="0,9,0,0">
-        <TextBlock Text="Адрес API" VerticalAlignment="Center"/>
-        <TextBox Name="Endpoint" Margin="98,0,0,0" AutomationProperties.Name="Адрес API" MaxLength="1024"/>
-       </Grid>
-       <Grid Margin="0,8,0,0">
-        <TextBlock Text="API-ключ" VerticalAlignment="Center"/>
-        <PasswordBox Name="Secret" Margin="98,0,0,0" AutomationProperties.Name="API-ключ" MaxLength="4096" Padding="9,7" BorderBrush="#C2BCB0" Background="#FFFCF6"/>
-       </Grid>
-       <Grid Margin="0,4,0,0">
-        <TextBlock Text="Для Ollama ключ не нужен." Style="{StaticResource hint}" VerticalAlignment="Center"/>
-        <Button Name="TestApi" Content="Проверить подключение" Foreground="#B32A1D" FontSize="12" Padding="5,4" HorizontalAlignment="Right"
-         ToolTip="Отправить инструкцию и тестовую фразу провайдеру. Запрос может быть платным."/>
-       </Grid>
+         <TextBlock Text="Адрес API" Margin="0,8,0,4"/>
+         <TextBox Name="Endpoint" AutomationProperties.Name="Адрес API" MaxLength="1024"/>
         </StackPanel>
        </Expander>
+       <Grid Margin="0,9,0,6">
+        <Button Name="TestApi" Content="Проверить подключение" FontSize="13" Padding="0,5" HorizontalAlignment="Left"
+         ToolTip="Отправить инструкцию и тестовую фразу провайдеру. Запрос может быть платным."/>
+        <Button Name="ToStyles" Content="К стилям  ›" Style="{StaticResource primary}" HorizontalAlignment="Right"/>
+       </Grid>
       </StackPanel>
      </StackPanel>
      <StackPanel Name="Words" Visibility="Collapsed" Margin="0,18,0,12">
@@ -311,8 +348,8 @@
      <Button Name="Save" Content="Готово" DockPanel.Dock="Right" Style="{StaticResource primary}" MinWidth="106"/>
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
       <StackPanel Name="Brand" Orientation="Horizontal">
-       <TextBlock FontFamily="Georgia" FontWeight="Bold" FontSize="16"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Text="voice"/></TextBlock>
-       <TextBlock Name="Version" Style="{StaticResource hint}" Margin="9,0,0,0" VerticalAlignment="Center"/>
+       <TextBlock FontFamily="Georgia" FontWeight="Bold" FontSize="16" Margin="0,4,0,0"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Text="voice"/></TextBlock>
+       <TextBlock Name="Version" Foreground="#645F58" FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0" VerticalAlignment="Top"/>
       </StackPanel>
       <Ellipse Name="Dot" Width="8" Height="8" Fill="{StaticResource Red}" Margin="0,0,9,0" Visibility="Collapsed"/>
       <TextBlock Name="Status" Style="{StaticResource hint}" MaxWidth="265"/>

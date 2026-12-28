@@ -42,11 +42,8 @@ namespace Korovai {
             history.Clear();
             Check(!history.Items.Any() && !Directory.EnumerateFiles(folder).Any(),"history removed from disk");
             Directory.Delete(folder);
-            var field=new Shortcut.Field{Id=new[]{7},Selected="А"};
-            Check(Shortcut.Field.SameSelection(field,new Shortcut.Field{Id=new[]{7},Selected="А"}) &&
-                !Shortcut.Field.SameSelection(field,new Shortcut.Field{Id=new[]{7},Selected="Б"}) &&
-                !Shortcut.Field.SameSelection(field,new Shortcut.Field{Id=new[]{8},Selected="А"}) &&
-                !Shortcut.Field.SameSelection(field,null),"selection change stops replacement");
+            var old=Settings.Parse("{\"Language\":\"uk\",\"Key\":66,\"SelectionKeys\":[342]}");
+            Check(old.Language=="ru" && old.Key==66 && Settings.Parse("{\"Language\":\"en\"}").Language=="en","language migration preserves user preferences");
             Check(ApiError.Explain(401).Contains("ключ") && ApiError.Explain(402).Contains("средств") &&
                 ApiError.Explain(404).Contains("Модель") && ApiError.Explain(429).Contains("лимит"),"actionable API errors");
         }
@@ -59,28 +56,37 @@ namespace Korovai {
             panel.Get<TextBox>("Example").Text="Это крейзи студио.";
             Check(panel.Get<TextBlock>("ExampleResult").Text=="Это Crazy Studio.","live dictionary preview");
             panel.Tab(true);
-            var choice=panel.Get<ComboBox>("StyleChoice");
-            choice.SelectedIndex=3;
+            var smart=panel.Get<CheckBox>("Smart");
+            Check(!panel.Get<StackPanel>("Connection").IsVisible && !panel.Get<StackPanel>("StyleEditor").IsVisible,"AI off hides setup");
+            smart.IsChecked=true;smart.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Check(panel.Get<StackPanel>("Connection").IsVisible && !panel.Get<Expander>("Advanced").IsExpanded &&
+                !panel.Get<StackPanel>("StylesHome").IsVisible && panel.Window.FindName("SelectionMod")==null,"simple first connection without selection controls");
+            panel.Get<PasswordBox>("Secret").Password="test-local";
+            panel.Get<Button>("ToStyles").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var list=panel.Get<StackPanel>("BindingsList");
+            Check(list.IsVisible && list.Children.Count==5 && !panel.Get<TextBox>("StylePrompt").IsVisible,"style overview");
+            ((Button)((Border)list.Children[3]).Child).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Get<ComboBox>("StyleKey").SelectedItem="V";
             var swap=panel.Get<Button>("Swap");
             Check(swap.IsVisible && ((TextBlock)swap.Content).Text.Contains("Разговорный"),"show shortcut owner before save");
             swap.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            choice.SelectedIndex=2;
+            panel.EditStyle(2);
             Check((string)panel.Get<ComboBox>("StyleKey").SelectedItem=="K","swap keyboard assignments");
+            panel.Get<Button>("StyleBack").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Get<Button>("NewStyle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Get<TextBox>("StyleName").Text="Клиенту";
             panel.Get<TextBox>("StylePrompt").Text="Сделай вежливо";
-            panel.Get<ComboBox>("SelectionMod").SelectedItem="Ctrl + Alt";
-            panel.Get<ComboBox>("SelectionKey").SelectedItem="Y";
+            panel.Get<ComboBox>("StyleMod").SelectedItem="Ctrl + Alt";
+            panel.Get<ComboBox>("StyleKey").SelectedItem="Y";
             Settings applied=null;
             panel.Apply=s=>{applied=s;return "test";};
             panel.Get<Button>("Save").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var js=new JavaScriptSerializer();
             var copy=js.Deserialize<Settings>(js.Serialize(applied));
-            Check(copy.Count==6 && copy.Names[5]=="Клиенту" && copy.StyleKey(5)==0 && copy.SelectionKeys[5]==768+'Y' &&
-                copy.Prompt(5)=="Сделай вежливо" && copy.Dictionary.Length==1,"custom style and selection key survive serialization");
+            Check(copy.Count==6 && copy.Names[5]=="Клиенту" && copy.StyleKey(5)==768+'Y' &&
+                copy.Prompt(5)=="Сделай вежливо" && copy.Dictionary.Length==1,"custom style and voice key survive serialization");
             panel.Get<Button>("DeleteStyle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(choice.Items.Count==5,"remove added style");
+            Check(list.Children.Count==5,"remove added style");
             panel.Reset();
             Check(panel.CurrentDevice=="" && !panel.Modified(),"system microphone default and discard drafts");
         }
@@ -256,10 +262,6 @@ namespace Korovai {
                     Check(shortcut.Bind(combo)==null,"turn off AI bindings");
                     routed=99;SendMessage(handle,0x312,(IntPtr)(7*256+120),IntPtr.Zero);
                     Check(routed==99,"disabled styles cannot trigger");
-                    combo.Smart=true;combo.StyleKeys[1]=0;combo.SelectionKeys[2]=7*256+118;
-                    Check(shortcut.Bind(combo)==null,"register selection shortcut");
-                    SendMessage(handle,0x312,(IntPtr)(7*256+118),IntPtr.Zero);
-                    Check(routed==Shortcut.Selection+2,"separate edit route");
                     int cancels=0;
                     shortcut.Cancel=()=>cancels++;
                     Check(shortcut.EnableEscape(),"register temporary Esc");
@@ -299,8 +301,19 @@ namespace Korovai {
                 Check(panel.Get<TextBlock>("PreviewText").Text=="Слова" && !panel.Get<System.Windows.Shapes.Rectangle>("StopIcon").IsVisible,"local result in settings");
                 testMic.Stop.Dispose();
                 panel.Preview(null,null);
-                panel.Get<ComboBox>("Language").SelectedIndex=1;
-                panel.Get<ComboBox>("Language").SelectedIndex=0;
+                var language=panel.Get<ComboBox>("Language");
+                Check(language.Items.Count==2 && (string)language.Items[0]=="Русский" && (string)language.Items[1]=="English","only Russian and English");
+                language.SelectedIndex=1;language.SelectedIndex=0;
+                panel.Window.UpdateLayout();
+                var keyList=panel.Get<ComboBox>("Key");
+                keyList.IsDropDownOpen=true;keyList.UpdateLayout();
+                var popup=(System.Windows.Controls.Primitives.Popup)keyList.Template.FindName("PART_Popup",keyList);
+                popup.Child.UpdateLayout();
+                var selected=(ComboBoxItem)keyList.ItemContainerGenerator.ContainerFromIndex(keyList.SelectedIndex);
+                Check(popup.IsOpen && selected!=null && ((FrameworkElement)selected.Template.FindName("Tick",selected)).Visibility==Visibility.Visible,"styled dropdown marks current shortcut");
+                keyList.IsDropDownOpen=false;
+                var mark=(TextBlock)panel.Get<StackPanel>("Brand").Children[0];
+                Check(version.FontSize<mark.FontSize && version.TranslatePoint(new System.Windows.Point(),panel.Window).Y<mark.TranslatePoint(new System.Windows.Point(),panel.Window).Y,"superscript version");
                 Render(panel);
                 Check((string)panel.Get<ComboBox>("Modifier").SelectedItem=="Alt" && (string)panel.Get<ComboBox>("Key").SelectedItem=="Q","Alt and Q selected");
                 panel.Tab(false);
@@ -313,16 +326,15 @@ namespace Korovai {
                 panel.Get<ComboBox>("Key").SelectedItem="Q";
                 panel.Get<CheckBox>("AutoStart").IsChecked=true;
                 panel.Get<CheckBox>("AutoUpdate").IsChecked=false;
-                panel.Get<ComboBox>("StyleChoice").SelectedIndex=1;
+                panel.EditStyle(1);
                 Settings applied=null;
                 var prompt=panel.Get<TextBox>("StylePrompt");
-                var choice=panel.Get<ComboBox>("StyleChoice");
                 prompt.Text="Обращайся на Вы.";
                 Check((string)panel.Get<ComboBox>("StyleKey").SelectedItem=="X","business style has its own key");
-                choice.SelectedIndex=4;
+                panel.EditStyle(4);
                 prompt.Text="Сделай два абзаца.";
                 panel.Get<ComboBox>("StyleKey").SelectedItem="Z";
-                choice.SelectedIndex=1;
+                panel.EditStyle(1);
                 Check((string)panel.Get<ComboBox>("StyleKey").SelectedItem=="X","switch styles without losing shortcuts");
                 Check(prompt.Text=="Обращайся на Вы." && panel.Modified(),"independent unsaved style instructions");
                 panel.Get<Button>("RestorePrompt").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -395,10 +407,9 @@ namespace Korovai {
                         var check=panel.Get<CheckBox>("Smart");
                         check.IsChecked=true;
                         check.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
-                        panel.Get<ComboBox>("StyleChoice").SelectedIndex=1;
                         panel.Get<PasswordBox>("Secret").Password="test-local";
                         panel.Get<ComboBox>("Provider").SelectedIndex=3;
-                        panel.Get<Expander>("Connection").IsExpanded=false;
+                        panel.Get<Button>("ToStyles").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     }
                     var root=(FrameworkElement)panel.Window.Content;
                     panel.Window.UpdateLayout();

@@ -61,9 +61,8 @@ static NSArray *savedKeys(NSDictionary *prefs) {
     NSArray *keys=prefs[@"styleKeys"];
     return [keys isKindOfClass:[NSArray class]] && [keys count]>=5 ? keys : defaultStyleKeys();
 }
-static NSArray *savedEdits(NSDictionary *prefs) {
-    NSArray *edits=prefs[@"selectionKeys"];
-    return [edits count]==[savedKeys(prefs) count]?edits:@[@0,@0,@0,@0,@0];
+static NSUInteger savedLanguage(NSDictionary *prefs) {
+    return [prefs[@"lang"] integerValue]==1?1:0;
 }
 static NSString *bindingLabel(NSUInteger code) {
     if(!code || code>135)return @"—";
@@ -150,9 +149,13 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     NSWindow *window;
     NSView *basic,*advanced;
     NSTextField *endpoint,*model,*password,*status;
-    NSPopUpButton *modifier,*key,*language,*provider,*style;
+    NSPopUpButton *modifier,*key,*language,*provider;
     NSButton *paste,*smart,*mainTab,*aiTab;
-    NSButton *editPrompt,*testApi;
+    NSButton *testApi,*advancedToggle;
+    NSView *connection,*styleList,*advancedFields;
+    NSScrollView *styleScroll;
+    NSTextField *aiHint,*wordmark,*versionLabel,*serviceName,*keyLabel;
+    NSUInteger selectedStyle;
     NSMutableArray *drafts;
     BOOL testing;
     NSDictionary *cfg;
@@ -165,8 +168,8 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     EventHotKeyRef bindings[136];
     int routes[136],recordStyle;
     NSMutableArray *styleKeys;
-    NSMutableArray *styleNames,*selectionKeys,*inputIDs,*history;
-    NSButton *newStyle,*editSelection,*historySwitch,*historyTab,*wordsTab,*copyHistory;
+    NSMutableArray *styleNames,*inputIDs,*history;
+    NSButton *newStyle,*historySwitch,*historyTab,*wordsTab,*copyHistory;
     NSView *historyView,*wordsView;
     NSPopUpButton *inputDevice,*recent;
     NSTextView *rules;
@@ -174,8 +177,7 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     EventHotKeyRef escape;
     BOOL cancelled;
     NSString *lastError;
-    NSArray *pendingSelection;
-    NSButton *shortcutEditor,*aboutTab,*tryMic;
+    NSButton *aboutTab,*tryMic;
     NSView *about;
     struct timespec recordingStart;
     BOOL cancelPreview;
@@ -188,7 +190,6 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
 }
 - (void)handleHotKey:(UInt32)code;
 - (void)toggle:(int)selected;
-- (void)editText:(NSUInteger)index;
 @end
 static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     EventHotKeyID ident={0};
@@ -199,10 +200,9 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 
 @implementation Dictation
 - (void)note:(NSString *)message {
-    NSString *value=message.length ? message : [@"k.voice  " stringByAppendingString:installedVersion()];
-    [status setFrame:message.length ? NSMakeRect(24,12,312,44) : NSMakeRect(24,25,312,21)];
-    [status setStringValue:value];
-    [tray.button setToolTip:value];
+    [wordmark setHidden:[message length]>0];[versionLabel setHidden:[message length]>0];
+    [status setHidden:![message length]];[status setStringValue:message];
+    [tray.button setToolTip:[message length]?message:[@"k.voice " stringByAppendingString:installedVersion()]];
 }
 - (void)warn:(NSString *)message {
     [self note:message];
@@ -212,26 +212,21 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 }
 - (void)handleHotKey:(UInt32)code {
     if(code==136 && escape && audio && !busy){cancelled=YES;[self toggle:-1];return;}
-    if(code>0 && code<=135 && bindings[code]) {
-        if(routes[code]>=10000 && !audio)[self editText:routes[code]-10000];
-        else [self toggle:routes[code]];
-    }
+    if(code>0 && code<=135 && bindings[code])[self toggle:routes[code]];
 }
-- (NSString *)bind:(NSUInteger)m code:(NSUInteger)k extras:(NSArray *)extra edits:(NSArray *)edits {
+- (NSString *)bind:(NSUInteger)m code:(NSUInteger)k extras:(NSArray *)extra {
     NSString *unavailable=@"Сочетание занято. Выберите другое.";
     if(m>=5 || k>=27 || (m==3 && k==22))return unavailable;
     int desired[136]={0};
     desired[1+m*27+k]=-1;
-    for(NSUInteger i=0;i<[extra count]+[edits count];i++) {
-        BOOL editing=i>=[extra count];
-        NSUInteger index=editing?i-[extra count]:i;
-        NSUInteger code=[(editing?edits:extra)[index] unsignedIntegerValue];
+    for(NSUInteger index=0;index<[extra count];index++) {
+        NSUInteger code=[extra[index] unsignedIntegerValue];
         if(!code)continue;
         if(code>135 || code==1+3*27+22)return unavailable;
         if(desired[code]) {
-            return [NSString stringWithFormat:@"%@ уже назначено. Откройте «Все клавиши».",bindingLabel(code)];
+            return [NSString stringWithFormat:@"%@ уже назначено. Проверьте клавиши стилей.",bindingLabel(code)];
         }
-        desired[code]=(int)index+1+(editing?10000:0);
+        desired[code]=(int)index+1;
     }
     EventHotKeyRef added[136]={0};
     for(UInt32 code=1;code<=135;code++) {
@@ -251,7 +246,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 }
 - (BOOL)bindSaved {
     BOOL enabled=[cfg[@"ai"] boolValue];
-    return [self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:enabled?savedKeys(cfg):nil edits:enabled?savedEdits(cfg):nil]==nil;
+    return [self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:enabled?savedKeys(cfg):nil]==nil;
 }
 - (void)show:(id)sender {
     if([window isVisible]) {
@@ -260,25 +255,23 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     }
     drafts=[NSMutableArray array];
     styleKeys=[savedKeys(cfg) mutableCopy];
-    selectionKeys=[savedEdits(cfg) mutableCopy];
     styleNames=[(cfg[@"styleNames"]?:styles) mutableCopy];
     for(NSUInteger i=0;i<[styleNames count];i++)[drafts addObject:styleText(cfg,i)];
-    [style removeAllItems];[style addItemsWithTitles:styleNames];
     [rules setString:cfg[@"dictionary"]?:@""];
     [historySwitch setState:![cfg[@"noHistory"] boolValue]];
     [self inputs];
     [modifier selectItemAtIndex:[cfg[@"mod"] integerValue]];
     [key selectItemAtIndex:[cfg[@"key"] integerValue]];
-    [language selectItemAtIndex:[cfg[@"lang"] integerValue]];
+    [language selectItemAtIndex:savedLanguage(cfg)];
     [paste setState:[cfg[@"paste"] integerValue]];
     [automatic setState:![cfg[@"noUpdates"] boolValue]];
     [smart setState:[cfg[@"ai"] integerValue]];
-    [style selectItemAtIndex:[cfg[@"style"] integerValue]];
-    [self showStyleShortcut:nil];
+    selectedStyle=[cfg[@"style"] unsignedIntegerValue];
+    if(selectedStyle>=[styleNames count])selectedStyle=0;
     [provider selectItemAtIndex:[cfg[@"provider"] integerValue]];
     [endpoint setStringValue:cfg[@"url"]]; [model setStringValue:cfg[@"model"]];
     [password setStringValue:secret ?: @""];
-    [self enable:nil];[self tab:mainTab];
+    [self serviceFields];[self enable:nil];[self tab:mainTab];
     [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
     [window makeKeyAndOrderFront:nil];
 }
@@ -291,20 +284,47 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [wordsTab setEnabled:sender!=wordsTab];[historyTab setEnabled:sender!=historyTab];
     if(sender==historyTab)[self refreshHistory];
 }
-- (void)enable:(id)sender {
-    [shortcutEditor setEnabled:[smart state]==1];
-    for(NSControl *view in @[endpoint,model,password,provider,style,editPrompt,editSelection,newStyle])[view setEnabled:[smart state]==1];
-    [testApi setEnabled:[smart state]==1 && !testing];
+- (void)serviceFields {
+    NSUInteger index=[provider indexOfSelectedItem];
+    [advancedToggle setState:index>=3];
+    [advancedFields setHidden:index<3];
+    [keyLabel setStringValue:index>=3?@"Ключ (необяз.)":@"API-ключ"];
 }
-- (void)showStyleShortcut:(id)sender {
-    NSUInteger i=[style indexOfSelectedItem];
-    if(i>=[styleKeys count])return;
-    [shortcutEditor setTitle:[@"Голос  " stringByAppendingString:bindingLabel([styleKeys[i] unsignedIntegerValue])]];
-    [editSelection setTitle:[@"Выделение  " stringByAppendingString:bindingLabel([selectionKeys[i] unsignedIntegerValue])]];
+- (void)toggleAdvanced:(id)sender {[advancedFields setHidden:![advancedToggle state]];}
+- (void)refreshStyles {
+    [serviceName setStringValue:providers[[provider indexOfSelectedItem]]];
+    CGFloat h=32*[styleNames count];
+    NSView *list=[[NSView alloc] initWithFrame:NSMakeRect(0,0,392,h)];
+    for(NSUInteger i=0;i<[styleNames count];i++) {
+        CGFloat y=h-(i+1)*32;
+        NSUInteger code=[styleKeys[i] unsignedIntegerValue];
+        [button(list,styleNames[i],NSMakeRect(0,y,226,32),self,@selector(editInstruction:)) setTag:i];
+        [button(list,code?bindingLabel(code):@"Назначить",NSMakeRect(228,y,164,32),self,@selector(editShortcut:)) setTag:i];
+    }
+    [styleScroll setDocumentView:list];
+    [list scrollPoint:NSMakePoint(0,h)];
+}
+- (void)showConnection:(id)sender {
+    [styleList setHidden:YES];[connection setHidden:NO];
+    [aiHint setStringValue:@"Сервис получит текст и инструкцию. Звук останется на Mac."];
+}
+- (void)showStyles:(id)sender {
+    if(sender && ![self validConnection])return;
+    [styleList setHidden:NO];[connection setHidden:YES];
+    [aiHint setStringValue:@"Нажмите на стиль для правки или на клавиши для замены."];
+    [self refreshStyles];[self note:@""];
+}
+- (void)enable:(id)sender {
+    [testApi setEnabled:!testing];
+    if(![smart state]){
+        [styleList setHidden:YES];[connection setHidden:YES];
+        [aiHint setStringValue:@"Включите ИИ, чтобы диктовать в разных стилях."];return;
+    }
+    if([provider indexOfSelectedItem]<3 && ![[password stringValue] length])[self showConnection:nil];
+    else [self showStyles:nil];
 }
 - (void)editShortcut:(id)sender {
-    NSMutableArray *keysToEdit=sender==editSelection?selectionKeys:styleKeys;
-    NSUInteger index=[style indexOfSelectedItem],code=[keysToEdit[index] unsignedIntegerValue];
+    NSUInteger index=[sender tag],code=[styleKeys[index] unsignedIntegerValue];
     NSAlert *alert=[NSAlert new];
     [alert setMessageText:styleNames[index]];
     [alert setInformativeText:@"Выберите отдельное сочетание для этого стиля."];
@@ -320,32 +340,20 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     if([alert runModal]!=1000)return;
     NSUInteger m=[mods indexOfSelectedItem];
     NSUInteger next=m?1+(m-1)*27+[letter indexOfSelectedItem]:0;
-    if(next && next!=code)for(NSMutableArray *group in @[styleKeys,selectionKeys]) {
-        NSUInteger other=[group indexOfObject:@(next)];
-        if(other==NSNotFound)continue;
+    NSUInteger other=[styleKeys indexOfObject:@(next)];
+    if(next && next!=code && other!=NSNotFound) {
         NSAlert *ask=[NSAlert new];
-        [ask setMessageText:[NSString stringWithFormat:@"%@ у «%@» (%@)",bindingLabel(next),styleNames[other],group==styleKeys?@"голос":@"выделение"]];
+        [ask setMessageText:[NSString stringWithFormat:@"%@ у «%@»",bindingLabel(next),styleNames[other]]];
         [ask addButtonWithTitle:code?@"Поменять местами":@"Переназначить"];[ask addButtonWithTitle:@"Отмена"];
         if([ask runModal]!=1000)return;
-        [group replaceObjectAtIndex:other withObject:@(code)];
-        break;
+        [styleKeys replaceObjectAtIndex:other withObject:@(code)];
     }
-    [keysToEdit replaceObjectAtIndex:index withObject:@(next)];
-    [self showStyleShortcut:nil];
-}
-- (void)listKeys:(id)sender {
-    NSMutableArray *lines=[NSMutableArray array];
-    [lines addObject:[@"Диктовка   " stringByAppendingString:bindingLabel(1+27*[modifier indexOfSelectedItem]+[key indexOfSelectedItem])]];
-    for(NSUInteger i=0;i<[styleNames count];i++)
-        [lines addObject:[NSString stringWithFormat:@"%@   %@   /   %@",styleNames[i],bindingLabel([styleKeys[i] unsignedIntegerValue]),bindingLabel([selectionKeys[i] unsignedIntegerValue])]];
-    NSAlert *list=[NSAlert new];
-    [list setMessageText:@"Голос  /  Выделение"];
-    [list setInformativeText:[lines componentsJoinedByString:@"\n"]];
-    [list runModal];
+    [styleKeys replaceObjectAtIndex:index withObject:@(next)];
+    selectedStyle=index;[self refreshStyles];
 }
 - (void)editInstruction:(id)sender {
     BOOL adding=sender==newStyle;
-    NSUInteger index=[style indexOfSelectedItem];
+    NSUInteger index=adding?0:[sender tag];
     NSAlert *alert=[NSAlert new];
     [alert setMessageText:adding?@"Новый стиль":@"Название и инструкция"];
     [alert setInformativeText:@"Опишите, как ИИ должен редактировать текст. Изменения сохранятся по кнопке «Готово»."];
@@ -368,7 +376,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         NSInteger choice=[alert runModal];
         if(choice==1002){[inputView setString:instructions[adding || index>=5?4:index]];continue;}
         if(choice==1003 && !adding && index>=5){
-            for(NSMutableArray *data in @[styleNames,styleKeys,selectionKeys,drafts])[data removeObjectAtIndex:index];
+            for(NSMutableArray *data in @[styleNames,styleKeys,drafts])[data removeObjectAtIndex:index];
             index--;break;
         }
         if(choice!=1000)return;
@@ -378,14 +386,13 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         for(NSUInteger i=0;i<[styleNames count];i++)if((adding || i!=index) && [cleanPhrase(styleNames[i]) isEqualToString:cleanPhrase(value)])valid=NO;
         if(!valid){[alert setInformativeText:@"Выберите уникальное название до 36 знаков."];continue;}
         if([text length] && [text length]<=4000) {
-            if(adding){index=[drafts count];[styleNames addObject:value];[drafts addObject:text];[styleKeys addObject:@0];[selectionKeys addObject:@0];}
+            if(adding){index=[drafts count];[styleNames addObject:value];[drafts addObject:text];[styleKeys addObject:@0];}
             else {[styleNames replaceObjectAtIndex:index withObject:value];[drafts replaceObjectAtIndex:index withObject:text];}
             break;
         }
         [alert setInformativeText:@"Напишите инструкцию длиной от 1 до 4000 символов."];
     }
-    [style removeAllItems];[style addItemsWithTitles:styleNames];[style selectItemAtIndex:index];
-    [self showStyleShortcut:nil];
+    selectedStyle=index;[self refreshStyles];
 }
 - (void)inputs {
     [inputDevice removeAllItems];[inputDevice addItemWithTitle:@"Системный"];
@@ -449,7 +456,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 }
 - (void)choose:(id)sender {
     NSUInteger i=[provider indexOfSelectedItem];
-    [endpoint setStringValue:urls[i]];[model setStringValue:names[i]];[password setStringValue:@""];
+    [endpoint setStringValue:urls[i]];[model setStringValue:names[i]];[password setStringValue:@""];[self serviceFields];
 }
 - (void)controlTextDidChange:(NSNotification *)notification {
     if([notification object]==endpoint)[password setStringValue:@""];
@@ -462,24 +469,25 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     if([smart state] && (![address host] || [address user] || [address password] || [address query] || [address fragment] ||
        !([[address scheme] isEqualToString:@"https"] || (local && [[address scheme] isEqualToString:@"http"])) ||
        ![[model stringValue] length] || (p<3 && ![value length]))) {
-        [self tab:aiTab];[self note:@"Проверьте адрес, модель и ключ."];return NO;
+        [self tab:aiTab];[self showConnection:nil];[advancedToggle setState:YES];[self toggleAdvanced:nil];[self note:@"Проверьте адрес, модель и ключ."];return NO;
     }
     return YES;
 }
 - (void)testConnection:(id)sender {
     if(testing || ![smart state] || ![self validConnection])return;
-    testing=YES;[self enable:nil];[self note:@"Проверяю подключение…"];
+    testing=YES;[testApi setEnabled:NO];[self note:@"Проверяю подключение…"];
     NSString *base=[endpoint stringValue],*name=[model stringValue];
-    NSUInteger index=[style indexOfSelectedItem];
+    NSUInteger index=selectedStyle;
     NSString *instruction=drafts[index];
     [self requestText:@"добрый день подскажите пожалуйста когда вам удобно созвониться"
         base:base modelName:name token:[password stringValue] instruction:instruction done:^(NSString *result){
-        self->testing=NO;[self enable:nil];
+        self->testing=NO;[self->testApi setEnabled:YES];
         [self note:@""];
         if(![self->window isVisible] || ![self->smart state] ||
             ![[self->endpoint stringValue] isEqualToString:base] || ![[self->model stringValue] isEqualToString:name] ||
-            [self->style indexOfSelectedItem]!=index || ![self->drafts[index] isEqualToString:instruction])return;
+            self->selectedStyle!=index || index>=[self->drafts count] || ![self->drafts[index] isEqualToString:instruction])return;
         if(!result){[self note:self->lastError];return;}
+        [self showStyles:nil];
         NSAlert *preview=[NSAlert new];
         [preview setMessageText:@"Подключено · Пример правки"];
         [preview setInformativeText:[result length]>500?[[result substringToIndex:500] stringByAppendingString:@"…"]:result];
@@ -492,7 +500,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     NSString *url=[endpoint stringValue], *value=[password stringValue];
     NSUInteger p=[provider indexOfSelectedItem], m=[modifier indexOfSelectedItem], k=[key indexOfSelectedItem];
     if(!replaceWords(@"",[rules string])){[self tab:wordsTab];[self note:@"Проверьте пары «слово = замена» и повторы."];return;}
-    NSString *conflict=[self bind:m code:k extras:[smart state]?styleKeys:nil edits:[smart state]?selectionKeys:nil];
+    NSString *conflict=[self bind:m code:k extras:[smart state]?styleKeys:nil];
     if(conflict){[self note:conflict];return;}
     if(![value isEqualToString:secret] || ![url isEqualToString:cfg[@"url"]]) {
         if(!storeKey(url,value)) {
@@ -504,8 +512,8 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     if(![historySwitch state])[self clearHistory:nil];
     cfg=@{@"mod":@(m),@"key":@(k),@"styleKeys":[styleKeys copy],@"lang":@([language indexOfSelectedItem]),@"paste":@([paste state]),@"noUpdates":@(![automatic state]),
           @"device":inputIDs[[inputDevice indexOfSelectedItem]],@"dictionary":[rules string],@"noHistory":@(![historySwitch state]),
-          @"styleNames":[styleNames copy],@"selectionKeys":[selectionKeys copy],
-          @"ai":@([smart state]),@"style":@([style indexOfSelectedItem]),@"prompts":[drafts copy],@"provider":@(p),@"url":url,@"model":[model stringValue],@"hasKey":@([value length]>0)};
+          @"styleNames":[styleNames copy],
+          @"ai":@([smart state]),@"style":@(selectedStyle),@"prompts":[drafts copy],@"provider":@(p),@"url":url,@"model":[model stringValue],@"hasKey":@([value length]>0)};
     [[NSUserDefaults standardUserDefaults] setObject:cfg forKey:@"preferences"];
     [self note:@""];
     [window orderOut:nil];
@@ -520,7 +528,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     providers=@[@"DeepSeek",@"OpenAI",@"OpenRouter",@"Ollama",@"Другой"];
     urls=@[@"https://api.deepseek.com",@"https://api.openai.com/v1",@"https://openrouter.ai/api/v1",@"http://localhost:11434/v1",@""];
     names=@[@"deepseek-flash",@"gpt-4.1-mini",@"openai/gpt-4.1-mini",@"qwen3:8b",@""];
-    langs=@[@"ru",@"en",@"uk"];
+    langs=@[@"ru",@"en"];
     styles=@[@"Бережная правка",@"Деловой",@"Разговорный",@"Краткий",@"Свой стиль"];
     instructions=@[@"Исправь пунктуацию и убери слова-паразиты. Сохрани мой тон и формулировки.",
       @"Пиши в деловом стиле. К одному человеку обращайся на «Вы» с большой буквы. Не добавляй приветствия и подписи.",
@@ -591,7 +599,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     key=popup(basic,keys,NSMakeRect(274,198,144,32));
     label(basic,@"Повторное нажатие завершает запись. Esc отменяет её.",NSMakeRect(0,168,418,24),13);
     label(basic,@"Язык речи",NSMakeRect(0,127,160,24),15);
-    language=popup(basic,@[@"Русский",@"English",@"Українська"],NSMakeRect(228,124,190,32));
+    language=popup(basic,@[@"Русский",@"English"],NSMakeRect(228,124,190,32));
     paste=[NSButton checkboxWithTitle:@"Вставлять текст автоматически" target:nil action:NULL];
     label(basic,@"Микрофон",NSMakeRect(0,96,113,24),15);
     inputDevice=popup(basic,[NSMutableArray array],NSMakeRect(113,93,305,32));
@@ -599,34 +607,42 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     automatic=[NSButton checkboxWithTitle:@"Проверять обновления" target:nil action:NULL];
     [automatic setFrame:NSMakeRect(0,23,206,28)];[basic addSubview:automatic];
     updateButton=button(basic,@"Проверить обновления",NSMakeRect(204,21,214,30),self,@selector(checkNow:));
-    smart=[NSButton checkboxWithTitle:@"Редактировать текст с ИИ" target:self action:@selector(enable:)];
-    [smart setFrame:NSMakeRect(0,241,227,28)]; [advanced addSubview:smart];
-    button(advanced,@"Все клавиши",NSMakeRect(267,241,149,30),self,@selector(listKeys:));
-    shortcutEditor=button(advanced,@"Голос",NSMakeRect(0,211,196,31),self,@selector(editShortcut:));
-    editSelection=button(advanced,@"Выделение",NSMakeRect(198,211,218,31),self,@selector(editShortcut:));
-    style=popup(advanced,styles,NSMakeRect(0,181,175,32));
-    newStyle=button(advanced,@"+ Стиль",NSMakeRect(176,181,92,32),self,@selector(editInstruction:));
-    [style setTarget:self];[style setAction:@selector(showStyleShortcut:)];
-    editPrompt=button(advanced,@"Инструкция…",NSMakeRect(274,181,142,32),self,@selector(editInstruction:));
-    label(advanced,@"Провайдер",NSMakeRect(0,148,128,24),14);
-    provider=popup(advanced,providers,NSMakeRect(132,145,284,32));
+    smart=[NSButton checkboxWithTitle:@"Стили диктовки с ИИ" target:self action:@selector(enable:)];
+    [smart setFrame:NSMakeRect(0,246,410,28)]; [advanced addSubview:smart];
+    aiHint=label(advanced,@"",NSMakeRect(2,219,416,23),13);
+    styleList=[[NSView alloc] initWithFrame:NSMakeRect(0,0,418,217)];[advanced addSubview:styleList];
+    serviceName=label(styleList,@"",NSMakeRect(2,189,124,24),14);
+    button(styleList,@"Настроить подключение",NSMakeRect(204,184,212,32),self,@selector(showConnection:));
+    styleScroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,34,416,149)];
+    [styleScroll setHasVerticalScroller:YES];[styleList addSubview:styleScroll];
+    newStyle=button(styleList,@"+ Новый стиль",NSMakeRect(0,0,175,32),self,@selector(editInstruction:));
+    connection=[[NSView alloc] initWithFrame:NSMakeRect(0,0,418,217)];[advanced addSubview:connection];
+    label(connection,@"Провайдер",NSMakeRect(0,187,125,24),14);
+    provider=popup(connection,providers,NSMakeRect(132,184,284,32));
     [provider setTarget:self];[provider setAction:@selector(choose:)];
-    label(advanced,@"Модель",NSMakeRect(0,111,120,24),14);
-    model=field(advanced,NSMakeRect(134,111,282,25),NO);
-    label(advanced,@"Адрес API",NSMakeRect(0,75,120,24),14);
-    endpoint=field(advanced,NSMakeRect(134,75,282,25),NO); [endpoint setDelegate:self];
-    label(advanced,@"API-ключ",NSMakeRect(0,39,120,24),14);
-    password=field(advanced,NSMakeRect(134,39,282,25),YES);
-    label(advanced,@"Ключ в связке ключей macOS.",NSMakeRect(0,6,209,24),13);
-    testApi=button(advanced,@"Проверить подключение",NSMakeRect(205,2,211,32),self,@selector(testConnection:));
+    keyLabel=label(connection,@"API-ключ",NSMakeRect(0,152,130,24),14);
+    password=field(connection,NSMakeRect(134,152,282,25),YES);
+    advancedToggle=[NSButton checkboxWithTitle:@"Настроить модель и адрес API" target:self action:@selector(toggleAdvanced:)];
+    [advancedToggle setFrame:NSMakeRect(0,118,416,28)];[connection addSubview:advancedToggle];
+    advancedFields=[[NSView alloc] initWithFrame:NSMakeRect(0,44,418,72)];[connection addSubview:advancedFields];
+    label(advancedFields,@"Модель",NSMakeRect(0,39,120,24),14);
+    model=field(advancedFields,NSMakeRect(134,39,282,25),NO);
+    label(advancedFields,@"Адрес API",NSMakeRect(0,4,120,24),14);
+    endpoint=field(advancedFields,NSMakeRect(134,4,282,25),NO); [endpoint setDelegate:self];
+    testApi=button(connection,@"Проверить подключение",NSMakeRect(0,2,211,32),self,@selector(testConnection:));
     [testApi setToolTip:@"Отправить инструкцию и тестовую фразу провайдеру. Запрос может быть платным."];
+    button(connection,@"К стилям  ›",NSMakeRect(270,2,146,32),self,@selector(showStyles:));
+    wordmark=label(v,@"k.voice",NSMakeRect(24,22,61,25),16);
+    [wordmark setFont:[NSFont fontWithName:@"Georgia-Bold" size:16] ?: [NSFont systemFontOfSize:16]];
+    versionLabel=label(v,installedVersion(),NSMakeRect(86,37,116,15),10);
+    [versionLabel setHidden:YES];[wordmark setHidden:YES];
     status=label(v,@"Загрузка TinyASR…",NSMakeRect(24,12,312,44),13);
     [status setLineBreakMode:0];
     button(v,@"Готово",NSMakeRect(344,19,102,34),self,@selector(save:));
     EventTypeSpec type={0x6b657962,5}; // kEventClassKeyboard, kEventHotKeyPressed
     OSStatus hook=InstallEventHandler(GetApplicationEventTarget(),hotkey,1,&type,(__bridge void *)self,NULL);
     BOOL bound=!hook && [self bindSaved];
-    if(!bound && !hook)[self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:nil edits:nil];
+    if(!bound && !hook)[self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:nil];
     if(first || !bound) [self show:nil];
     [NSTimer scheduledTimerWithTimeInterval:86400 target:self selector:@selector(checkDaily:) userInfo:nil repeats:YES];
     [self checkDaily:nil];
@@ -647,15 +663,15 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 
 - (BOOL)modified {
     if([window isVisible] && (![styleNames isEqualToArray:cfg[@"styleNames"]?:styles] ||
-        ![selectionKeys isEqualToArray:savedEdits(cfg)] || ![[rules string] isEqualToString:cfg[@"dictionary"]?:@""] ||
+        ![[rules string] isEqualToString:cfg[@"dictionary"]?:@""] ||
         ![inputIDs[[inputDevice indexOfSelectedItem]] isEqualToString:cfg[@"device"]?:@""] ||
         (![historySwitch state])!=[cfg[@"noHistory"] boolValue]))return YES;
     if([window isVisible] && ![styleKeys isEqualToArray:savedKeys(cfg)])return YES;
     if([window isVisible])for(NSUInteger i=0;i<[styleNames count];i++)if(![drafts[i] isEqualToString:styleText(cfg,i)])return YES;
     return [window isVisible] && ([modifier indexOfSelectedItem]!=[cfg[@"mod"] integerValue] ||
-        [key indexOfSelectedItem]!=[cfg[@"key"] integerValue] || [language indexOfSelectedItem]!=[cfg[@"lang"] integerValue] ||
+        [key indexOfSelectedItem]!=[cfg[@"key"] integerValue] || [language indexOfSelectedItem]!=savedLanguage(cfg) ||
         [paste state]!=[cfg[@"paste"] integerValue] || [smart state]!=[cfg[@"ai"] integerValue] ||
-        (![automatic state])!=[cfg[@"noUpdates"] boolValue] || [style indexOfSelectedItem]!=[cfg[@"style"] integerValue] ||
+        (![automatic state])!=[cfg[@"noUpdates"] boolValue] || selectedStyle!=[cfg[@"style"] integerValue] ||
         [provider indexOfSelectedItem]!=[cfg[@"provider"] integerValue] ||
         ![[endpoint stringValue] isEqualToString:cfg[@"url"]] || ![[model stringValue] isEqualToString:cfg[@"model"]] ||
         ![[password stringValue] isEqualToString:secret ?: @""]);
@@ -794,7 +810,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 - (void)beginRecording {
     AudioStreamBasicDescription fmt={16000,0x6c70636d,12,2,1,2,1,16,0};
     char error[512]={0};
-    session=tinyasr_session_new(models,[langs[[cfg[@"lang"] unsignedIntegerValue]] UTF8String],NULL,1,0,error,sizeof(error));
+    session=tinyasr_session_new(models,[langs[savedLanguage(cfg)] UTF8String],NULL,1,0,error,sizeof(error));
     words=[NSMutableArray array];
     BOOL ok=session && !AudioQueueNewInput(&fmt,input,NULL,NULL,NULL,0,&audio);
     NSString *device=recordStyle==-2?inputIDs[[inputDevice indexOfSelectedItem]]:cfg[@"device"];
@@ -830,30 +846,12 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     }
     busy=NO;
 }
-- (void)editText:(NSUInteger)index {
-    if(busy || testing || ![cfg[@"ai"] boolValue] || [window isKeyWindow])return;
-    target=[self activePID];
-    pendingSelection=selectedText(target);
-    if(!pendingSelection || target!=[self activePID]){
-        pendingSelection=nil;
-        [self warn:@"Выделите текст до 20 000 знаков. Проверьте разрешение «Универсальный доступ»."];return;
-    }
-    if([cfg[@"hasKey"] boolValue] && ![secret length]){pendingSelection=nil;[self warn:@"Проверьте ключ API."];return;}
-    busy=YES;[tray.button setTitle:@"…"];
-    [self requestText:pendingSelection[1] base:cfg[@"url"] modelName:cfg[@"model"] token:secret
-        instruction:styleText(cfg,index) done:^(NSString *result){
-        if(!result){self->pendingSelection=nil;self->busy=NO;[self->tray.button setTitle:@""];[self warn:self->lastError];return;}
-        [self publish:result failed:NO];
-    }];
-}
 - (void)publish:(NSString *)text failed:(BOOL)failed {
     [tray.button setTitle:@""];
     [tray.button setImage:trayIcon];
     busy=NO;
     if(![text length]){[self warn:@"Речь не распознана."];return;}
-    BOOL editing=pendingSelection!=nil;
-    NSArray *selection=pendingSelection;pendingSelection=nil;
-    if(!editing && ![cfg[@"noHistory"] boolValue]){
+    if(![cfg[@"noHistory"] boolValue]){
         [history insertObject:text atIndex:0];
         while([history count]>20)[history removeLastObject];
         [[NSUserDefaults standardUserDefaults] setObject:history forKey:@"dictations"];
@@ -870,19 +868,13 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         [self warn:@"Текст скопирован. Для автоматической вставки разрешите программе управление в разделе «Конфиденциальность и безопасность» → «Универсальный доступ»."];return;
     }
     busy=YES;
-    pendingSelection=selection;
     [self insert:stamp attempts:20];
 }
 - (void)insert:(NSInteger)stamp attempts:(int)n {
     dispatch_after(dispatch_time(0,60000000),dispatch_get_main_queue(),^{
         if(n>0 && (CGEventSourceFlagsState(0)&0x1e0000)){[self insert:stamp attempts:n-1];return;}
         self->busy=NO;
-        NSArray *selection=self->pendingSelection;self->pendingSelection=nil;
         if(n<=0 || self->target!=[self activePID] || stamp!=[[NSPasteboard generalPasteboard] changeCount])return;
-        if(selection && ![selection isEqualToArray:selectedText(self->target)]) {
-            [self note:@"Выделение изменилось. Результат в буфере."];return;
-        }
-        if(self->target!=[self activePID] || stamp!=[[NSPasteboard generalPasteboard] changeCount])return;
         for(int up=0;up<=1;up++) {
             CGEventRef ev=CGEventCreateKeyboardEvent(NULL,9,!up);
             if(!ev)break;

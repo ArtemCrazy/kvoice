@@ -43,7 +43,6 @@ namespace Korovai {
             return ((mods&2)>0?"Ctrl + ":"") + ((mods&1)>0?"Alt + ":"") + ((mods&4)>0?"Shift + ":"") +
                 (vk==32?"Пробел":vk>=112?"F"+(vk-111):((char)vk).ToString());
         }
-        internal const int Selection=10000;
         const int EscapeId=3000;
         internal Action Cancel;
         bool escape;
@@ -56,13 +55,12 @@ namespace Korovai {
         }
         internal static string RouteName(Settings config,int route) {
             if(route<0)return "Диктовка";
-            return route>=Selection ? config.Names[route-Selection]+" (выделение)" : config.Names[route];
+            return config.Names[route];
         }
         internal string Bind(Settings config) {
             var next=new Dictionary<int,int>();
-            for(int slot=-1;slot<(config.Smart?config.Count*2:0);slot++){
-                int style=slot<config.Count ? slot : Selection+slot-config.Count;
-                int code=style<0?config.Mods*256+config.Key:style<Selection?config.StyleKey(style):config.SelectionKeys[style-Selection];
+            for(int style=-1;style<(config.Smart?config.Count:0);style++){
+                int code=style<0?config.Mods*256+config.Key:config.StyleKey(style);
                 if(style>=0 && code==0)continue;
                 int mods=code/256,key=code%256;
                 if(mods<1 || mods>7 || !Valid(key) || (key==86 && mods==2))
@@ -124,24 +122,6 @@ namespace Korovai {
         internal sealed class Field {
             internal int[] Id;
             internal bool Blocked;
-            internal string Selected;
-            // Request the current selection only on an explicit editing shortcut.
-            internal static Field SelectionSnapshot() {
-                try {
-                    var element=AutomationElement.FocusedElement;
-                    object pattern;
-                    if(element==null || element.Current.IsPassword || !element.TryGetCurrentPattern(TextPattern.Pattern,out pattern))return null;
-                    var ranges=((TextPattern)pattern).GetSelection();
-                    if(ranges.Length!=1)return null;
-                    string text=ranges[0].GetText(20001);
-                    if(string.IsNullOrWhiteSpace(text) || text.Length>20000)return null;
-                    return new Field{Id=element.GetRuntimeId(),Selected=text};
-                } catch(Exception){return null;}
-            }
-            internal static bool SameSelection(Field before,Field after) {
-                return before!=null && after!=null && before.Id!=null && after.Id!=null &&
-                    before.Id.SequenceEqual(after.Id) && !after.Blocked && !string.IsNullOrEmpty(before.Selected) && before.Selected==after.Selected;
-            }
             internal static Field Snapshot() {
                 try {
                     var field=AutomationElement.FocusedElement;
@@ -159,7 +139,7 @@ namespace Korovai {
                     after.Id!=null && !before.Id.SequenceEqual(after.Id)));
             }
         }
-        internal static async Task<string> Insert(string text, bool paste, IntPtr target, IntPtr focus, Task<Field> field,Field selection=null) {
+        internal static async Task<string> Insert(string text, bool paste, IntPtr target, IntPtr focus, Task<Field> field) {
             Forms.Clipboard.SetDataObject(text,true,6,25);
             if (!paste) return "Текст скопирован";
             uint seq=GetClipboardSequenceNumber();
@@ -172,11 +152,7 @@ namespace Korovai {
             for(int i=0;i<6 && target==GetForegroundWindow() && !Ready(target,focus);i++)
                 await Task.Delay(20);
             if (seq!=GetClipboardSequenceNumber()) return "Буфер обмена изменился. Вставка отменена.";
-            if(selection!=null && Ready(target,focus)) {
-                var updated=Task.Run((Func<Field>)Field.SelectionSnapshot);
-                if(await Task.WhenAny(updated,Task.Delay(450))!=updated || !Field.SameSelection(selection,updated.Result))
-                    return "Выделение изменилось. Результат в буфере.";
-            } else if(field!=null && field.IsCompleted && Ready(target,focus)) {
+            if(field!=null && field.IsCompleted && Ready(target,focus)) {
                 var check=Task.Run((Func<Field>)Field.Snapshot);
                 if(await Task.WhenAny(check,Task.Delay(65))==check && Field.Changed(field.Result,check.Result))
                     return "Фокус изменился. Текст в буфере · Ctrl + V";

@@ -53,22 +53,3 @@ static NSString *apiFailure(NSInteger status) {
         default:return [NSString stringWithFormat:@"Ошибка провайдера (HTTP %ld).",(long)status];
     }
 }
-
-static id readAttribute(AXUIElementRef element,NSString *name) {
-    CFTypeRef value=NULL;
-    if(!element || AXUIElementCopyAttributeValue(element,(__bridge CFStringRef)name,&value))return nil;
-    return (__bridge_transfer id)value;
-}
-static NSArray *selectedText(int pid) {
-    if(pid<=0 || !AXIsProcessTrusted())return nil;
-    AXUIElementRef app=AXUIElementCreateApplication(pid);
-    if(!app)return nil;
-    id field=readAttribute(app,@"AXFocusedUIElement");
-    CFRelease(app);
-    AXUIElementRef element=(__bridge AXUIElementRef)field;
-    if(!field || [readAttribute(element,@"AXSubrole") isEqualToString:@"AXSecureTextField"])return nil;
-    id selected=readAttribute(element,@"AXSelectedText");
-    if(![selected isKindOfClass:[NSString class]] || ![cleanPhrase(selected) length] || [selected length]>20000)return nil;
-    id range=readAttribute(element,@"AXSelectedTextRange");
-    return range?@[field,selected,range]:@[field,selected];
-}

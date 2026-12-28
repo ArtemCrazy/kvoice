@@ -19,7 +19,6 @@ namespace Korovai {
         public string InputDevice="";
         public Replacement[] Dictionary=new Replacement[0];
         public string[] Names=(string[])Styles.Clone();
-        public int[] SelectionKeys=new int[Styles.Length];
         internal int Count {get{return Names.Length;}}
         internal string DefaultPrompt(int index) {return index<Templates.Length?Templates[index]:Templates[4];}
         public int Style;
@@ -56,13 +55,15 @@ namespace Korovai {
         internal static readonly string FileName = Path.Combine(Home, "settings.json");
         internal static Settings Load() {
             if (!File.Exists(FileName)) return new Settings();
-            var result = new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(FileName));
+            return Parse(File.ReadAllText(FileName));
+        }
+        internal static Settings Parse(string json) {
+            var result = new JavaScriptSerializer().Deserialize<Settings>(json);
+            if(result!=null && result.Language!="en")result.Language="ru";
             if (result == null || result.Provider < 0 || result.Provider > 4 ||
-                result.Mods < 1 || result.Mods > 7 || !Shortcut.Valid(result.Key) ||
-                Array.IndexOf(new[]{"ru","en","uk"}, result.Language)<0)
+                result.Mods < 1 || result.Mods > 7 || !Shortcut.Valid(result.Key))
                 throw new InvalidDataException();
             if(result.Names==null || result.Count<Styles.Length)result.Names=(string[])Styles.Clone();
-            Array.Resize(ref result.SelectionKeys,result.Count);
             if (result.Style<0 || result.Style>=result.Count) result.Style=0;
             if (result.Smart) result.Address();
             return result;
