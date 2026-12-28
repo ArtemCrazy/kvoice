@@ -34,10 +34,17 @@ namespace Korovai {
             try {new Lexicon(new[]{new Replacement{From="тест",To="1"},new Replacement{From="Тест ",To="2"}});throw new Exception("duplicate rule accepted");}
             catch(ArgumentException){Check(true,"reject ambiguous replacements");}
             var folder=Path.Combine(".build","test-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            var historyPath=Path.Combine(folder,"history.bin");
+            var oldItems=Enumerable.Range(0,20).Reverse().Select(i=>"test-local "+i).ToArray();
+            var serializer=new JavaScriptSerializer();
+            File.WriteAllBytes(historyPath,ProtectedData.Protect(Encoding.UTF8.GetBytes(serializer.Serialize(oldItems)),null,DataProtectionScope.CurrentUser));
             var history=new DictationHistory(folder);
-            for(int i=0;i<22;i++)history.Add("test-local "+i);
+            var stored=ProtectedData.Unprotect(File.ReadAllBytes(historyPath),null,DataProtectionScope.CurrentUser);
+            Check(serializer.Deserialize<string[]>(Encoding.UTF8.GetString(stored)).SequenceEqual(oldItems.Take(5)),"trim existing history on disk at launch");
+            for(int i=20;i<22;i++)history.Add("test-local "+i);
             history=new DictationHistory(folder);
-            Check(history.Items.Count()==20 && history.Items.First()=="test-local 21" && history.Items.Last()=="test-local 2","last twenty dictations survive restart");
+            Check(history.Items.Count()==5 && history.Items.First()=="test-local 21" && history.Items.Last()=="test-local 17","last five dictations survive restart");
             Check(!Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(folder,"history.bin"))).Contains("test-local"),"encrypted history on disk");
             history.Clear();
             Check(!history.Items.Any() && !Directory.EnumerateFiles(folder).Any(),"history removed from disk");
@@ -229,7 +236,7 @@ namespace Korovai {
                 var app = new Application();
                 RecordingTests();
                 LocalTests();
-                var panel=new Panel(new Settings());
+                var panel=new Panel(new Settings(),Path.Combine(".build","test-panel-history"));
                 panel.Window.WindowStartupLocation=WindowStartupLocation.Manual;
                 panel.Window.Left=-12000;
                 panel.Window.ShowActivated=false;

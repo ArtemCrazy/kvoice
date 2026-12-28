@@ -29,7 +29,8 @@ namespace Korovai {
         readonly string[] urls={"https://api.deepseek.com","https://api.openai.com/v1","https://openrouter.ai/api/v1","http://localhost:11434/v1",""};
         readonly string[] models={"deepseek-flash","gpt-4.1-mini","openai/gpt-4.1-mini","qwen3:8b",""};
         internal T Get<T>(string name) where T:class {return (T)Window.FindName(name);}
-        internal Panel(Settings settings) {
+        internal Panel(Settings settings,string historyFolder=null) {
+            history=new DictationHistory(historyFolder??Settings.Home);
             using(var xaml = Assembly.GetExecutingAssembly().GetManifestResourceStream("settings.xaml"))
                 Window = (Window)XamlReader.Load(xaml);
             Saved = settings;

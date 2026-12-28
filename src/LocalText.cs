@@ -40,6 +40,7 @@ namespace Korovai {
 
     // Keep results separate from settings. Never store the recording or API input.
     internal sealed class DictationHistory {
+        const int Limit=5;
         readonly string path;
         readonly List<string> items=new List<string>();
         internal IEnumerable<string> Items {get{return items;}}
@@ -48,20 +49,25 @@ namespace Korovai {
             if(!File.Exists(path))return;
             try {
                 var data=ProtectedData.Unprotect(File.ReadAllBytes(path),null,DataProtectionScope.CurrentUser);
-                items.AddRange(new JavaScriptSerializer().Deserialize<string[]>(Encoding.UTF8.GetString(data)).Take(20));
+                var saved=new JavaScriptSerializer().Deserialize<string[]>(Encoding.UTF8.GetString(data));
+                items.AddRange(saved.Take(Limit));
+                if(saved.Length>Limit)Write(items);
             } catch(Exception) { /* A damaged history must not prevent startup. */ }
         }
         internal void Add(string text) {
             if(string.IsNullOrWhiteSpace(text))return;
-            var next=items.Take(19).ToList();
+            var next=items.Take(Limit-1).ToList();
             next.Insert(0,text);
+            Write(next);
+            items.Clear();items.AddRange(next);
+        }
+        void Write(List<string> next) {
             var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(next));
             var encrypted=ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllBytes(path+".new",encrypted);
             if(File.Exists(path))File.Replace(path+".new",path,null);
             else File.Move(path+".new",path);
-            items.Clear();items.AddRange(next);
         }
         internal void Clear() {
             File.Delete(path+".new");File.Delete(path);items.Clear();

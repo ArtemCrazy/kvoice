@@ -43,6 +43,7 @@ static void updateMeter(const int16_t *samples,UInt32 size) {
 static NSString *const title=@"k.voice · Голосовая диктовка";
 static const char service[]="rf.korovai.dictation";
 static NSString *const pasteType=@"public.utf8-plain-text";
+static const NSUInteger historyLimit=5;
 static NSArray *providers,*urls,*names,*langs,*styles,*instructions;
 static NSString *styleText(NSDictionary *preferences,NSUInteger index) {
     NSArray *overrides=preferences[@"prompts"];
@@ -445,7 +446,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [area setHasVerticalScroller:YES];[area setDocumentView:rules];[wordsView addSubview:area];
     label(wordsView,@"Проверить можно на вкладке «Диктовка».",NSMakeRect(0,4,416,26),13);
     historyView=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];[v addSubview:historyView];
-    historySwitch=[NSButton checkboxWithTitle:@"Сохранять последние 20 диктовок на Mac" target:nil action:NULL];
+    historySwitch=[NSButton checkboxWithTitle:@"Сохранять последние 5 диктовок на Mac" target:nil action:NULL];
     [historySwitch setFrame:NSMakeRect(0,245,416,28)];[historyView addSubview:historySwitch];
     label(historyView,@"Отключение удаляет историю при сохранении.",NSMakeRect(0,215,416,22),13);
     recent=popup(historyView,[NSMutableArray array],NSMakeRect(0,174,416,32));
@@ -538,6 +539,10 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     cfg=[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"preferences"];
     BOOL first=!cfg;
     history=[[[NSUserDefaults standardUserDefaults] arrayForKey:@"dictations"] mutableCopy]?:[NSMutableArray array];
+    if([history count]>historyLimit) {
+        while([history count]>historyLimit)[history removeLastObject];
+        [[NSUserDefaults standardUserDefaults] setObject:history forKey:@"dictations"];
+    }
     if(first)cfg=@{@"mod":@0,@"key":@0,@"lang":@0,@"paste":@1,@"ai":@0,@"provider":@0,@"url":urls[0],@"model":names[0]};
     secret=[cfg[@"hasKey"] boolValue]?fetchKey(cfg[@"url"]):@"";
     tray=[[NSStatusBar systemStatusBar] statusItemWithLength:-1];
@@ -853,7 +858,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     if(![text length]){[self warn:@"Речь не распознана."];return;}
     if(![cfg[@"noHistory"] boolValue]){
         [history insertObject:text atIndex:0];
-        while([history count]>20)[history removeLastObject];
+        while([history count]>historyLimit)[history removeLastObject];
         [[NSUserDefaults standardUserDefaults] setObject:history forKey:@"dictations"];
         if([window isVisible])[self refreshHistory];
     }

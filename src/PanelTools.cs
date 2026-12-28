@@ -7,7 +7,7 @@ using System.Windows.Media;
 
 namespace Korovai {
     internal sealed partial class Panel {
-        readonly DictationHistory history=new DictationHistory(Settings.Home);
+        readonly DictationHistory history;
         readonly List<Tuple<TextBox,TextBox>> rows=new List<Tuple<TextBox,TextBox>>();
         bool switching;
         int previousVoice;

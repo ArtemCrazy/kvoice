@@ -155,6 +155,12 @@
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
      <TextBlock FontFamily="Georgia" FontSize="38" FontWeight="Bold" FontStyle="Italic" Margin="0,0,0,3">К</TextBlock>
      <Canvas Width="16" Height="23" VerticalAlignment="Center" Margin="-4,9,15,0">
+      <Canvas.RenderTransform>
+       <TransformGroup>
+        <ScaleTransform ScaleX="0.85" ScaleY="0.85" CenterX="8" CenterY="11.5"/>
+        <TranslateTransform Y="3"/>
+       </TransformGroup>
+      </Canvas.RenderTransform>
       <Rectangle Canvas.Left="4" Width="8" Height="14" RadiusX="4" RadiusY="4" Fill="{StaticResource Red}"/>
       <Path Data="M1,9 L1,10 A7,7 0 0 0 15,10 L15,9 M8,17 L8,21 M5,21 L11,21"
         Stroke="{StaticResource Red}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
@@ -311,7 +317,7 @@
      </StackPanel>
      <StackPanel Name="History" Visibility="Collapsed" Margin="0,18,0,12">
       <Grid>
-       <TextBlock Text="Сохранять последние 20 диктовок" Style="{StaticResource label}"/>
+       <TextBlock Text="Сохранять последние 5 диктовок" Style="{StaticResource label}"/>
        <CheckBox Name="KeepHistory" HorizontalAlignment="Right" AutomationProperties.Name="Сохранять историю"/>
       </Grid>
       <TextBlock Name="HistoryHint" Style="{StaticResource hint}" Margin="0,6,0,10"/>
