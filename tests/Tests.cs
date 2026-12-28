@@ -55,6 +55,41 @@ namespace Korovai {
             Check(File.ReadAllText(exe)=="new" && File.ReadAllText(old)=="old","replacement in place");
             File.Delete(exe);File.Delete(old);Directory.Delete(dir);
         }
+        sealed class Speaker : IPlayback {
+            internal int writes;
+            internal bool muted;
+            public bool Muted {get{return muted;}set{muted=value;writes++;}}
+            public void Dispose(){}
+        }
+        static void RecordingTests() {
+            var sound=new PlaybackMute();
+            var output=new Speaker();
+            sound.Begin(output);
+            Check(output.muted && output.writes==1,"mute during recording");
+            sound.Dispose();sound.Dispose();
+            Check(!output.muted && output.writes==2,"restore once after stop");
+            var silent=new Speaker{muted=true};
+            using(sound)sound.Begin(silent);
+            Check(silent.muted && silent.writes==0,"preserve existing mute");
+            try {using(sound){sound.Begin(output);throw new InvalidOperationException();}}catch(InvalidOperationException){}
+            Check(!output.muted,"restore after microphone failure");
+
+            var indicator=new Indicator();
+            var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
+            var dot=(System.Windows.Shapes.Ellipse)typeof(Indicator).GetField("dot",flags).GetValue(indicator);
+            var caption=(TextBlock)typeof(Indicator).GetField("caption",flags).GetValue(indicator);
+            var mic=new Microphone();
+            typeof(Indicator).GetField("source",flags).SetValue(indicator,mic);
+            indicator.Refresh();
+            double quiet=dot.Opacity;
+            mic.Level=30000;indicator.Refresh();
+            double loud=dot.Opacity;
+            mic.Level=0;indicator.Refresh();
+            Check(dot.Width==10 && dot.Height==10 && caption.Typography.NumeralAlignment==FontNumeralAlignment.Tabular &&
+                loud>dot.Opacity && dot.Opacity>quiet && quiet>0,"stationary dot, smooth voice response and fixed-width timer digits");
+            indicator.Hide();
+            mic.Stop.Dispose();
+        }
         [STAThread] static int Main() {
             try {
                 Console.OutputEncoding=Encoding.UTF8;
@@ -98,6 +133,7 @@ namespace Korovai {
                 Check(blocked,"plain remote HTTP blocked");
                 Check(Ai().GetAwaiter().GetResult(),"local chat completions");
                 var app = new Application();
+                RecordingTests();
                 var panel=new Panel(new Settings());
                 panel.Window.WindowStartupLocation=WindowStartupLocation.Manual;
                 panel.Window.Left=-12000;

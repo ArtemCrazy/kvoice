@@ -3,8 +3,8 @@
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>rf.korovai.dictation</string>
 <key>CFBundleExecutable</key><string>KorovaiDictation</string>
-<key>CFBundleName</key><string>Голосовая диктовка K.</string>
-<key>CFBundleDisplayName</key><string>Голосовая диктовка K.</string>
+<key>CFBundleName</key><string>k.voice</string>
+<key>CFBundleDisplayName</key><string>k.voice</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0.0</string>

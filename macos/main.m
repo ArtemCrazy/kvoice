@@ -8,13 +8,14 @@
 #include <stdatomic.h>
 #include <string.h>
 #import "Updates.h"
+#import "Playback.h"
 
 static tinyasr_models *models;
 static tinyasr_session *session;
 static dispatch_queue_t worker;
 static NSMutableArray *words;
 static atomic_bool taking;
-static NSString *const title=@"Голосовая диктовка K.";
+static NSString *const title=@"k.voice · Голосовая диктовка";
 static const char service[]="rf.korovai.dictation";
 static NSString *const pasteType=@"public.utf8-plain-text";
 static NSArray *providers,*urls,*names,*langs,*styles,*instructions;
@@ -104,6 +105,7 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     NSDictionary *cfg;
     NSString *secret;
     AudioQueueRef audio;
+    PlaybackMute playback;
     EventHotKeyRef binding;
     BOOL busy,ready;
     NSButton *automatic,*updateButton;
@@ -194,7 +196,8 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [self note:[smart state]?styles[[style indexOfSelectedItem]]:@"TinyASR  ·  Локально"];
     [window orderOut:nil];
 }
-- (void)quit:(id)sender {[[NSApplication sharedApplication] terminate:nil];}
+- (void)applicationWillTerminate:(NSNotification *)notification {restoreOutput(&playback);}
+- (void)quit:(id)sender {restoreOutput(&playback);[[NSApplication sharedApplication] terminate:nil];}
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
     [self show:nil];return YES;
 }
@@ -242,7 +245,8 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     NSImageView *logo=[[NSImageView alloc] initWithFrame:NSMakeRect(24,397,44,44)];
     [logo setImage:[[NSImage alloc] initWithContentsOfFile:iconFile]];
     [v addSubview:logo];
-    [label(v,@"Голосовая диктовка",NSMakeRect(84,403,350,34),22) setFont:[NSFont fontWithName:@"Georgia" size:22] ?: [NSFont systemFontOfSize:22]];
+    [label(v,@"k.voice",NSMakeRect(82,414,350,34),25) setFont:[NSFont fontWithName:@"Georgia-Bold" size:25] ?: [NSFont systemFontOfSize:25]];
+    label(v,@"Голосовая диктовка",NSMakeRect(83,393,350,22),13);
     mainTab=button(v,@"Диктовка",NSMakeRect(20,354,148,34),self,@selector(tab:));
     aiTab=button(v,@"Стиль текста с ИИ",NSMakeRect(168,354,277,34),self,@selector(tab:));
     basic=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];
@@ -370,7 +374,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
             if(self->manual){[self offerUpdate];return;}
             [self finishCheck];
             NSUserNotification *n=[NSUserNotification new];
-            [n setTitle:[@"Диктовка К. · Доступна версия " stringByAppendingString:info[@"version"]]];
+            [n setTitle:[@"k.voice · Доступна версия " stringByAppendingString:info[@"version"]]];
             [n setInformativeText:info[@"notes"]];
             [[NSUserNotificationCenter defaultUserNotificationCenter] deliverNotification:n];
         });
@@ -384,6 +388,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         target=[window isKeyWindow]?0:[self activePID];
         atomic_store(&taking,0);
         AudioQueueStop(audio,YES); AudioQueueDispose(audio,YES);audio=NULL;
+        restoreOutput(&playback);
         [tray.button setTitle:@"…"];
         dispatch_async(worker,^{
             readEvents(tinyasr_session_finish(session));
@@ -411,7 +416,9 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         ok=!AudioQueueAllocateBuffer(audio,2048,&b) && !AudioQueueEnqueueBuffer(audio,b,0,NULL);
     }
     atomic_store(&taking,ok);
+    if(ok)silenceOutput(&playback);
     if(!ok || AudioQueueStart(audio,NULL)) {
+        restoreOutput(&playback);
         atomic_store(&taking,0);
         if(audio)AudioQueueDispose(audio,YES);
         audio=NULL;

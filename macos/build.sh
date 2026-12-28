@@ -24,7 +24,7 @@ for arch in arm64 x86_64; do
         -C codegen-units=1 --remap-path-prefix "$PWD=." vendor/tinyasr/src/lib.rs -o "$stage/$arch.a"
     xcrun clang -Os -fobjc-arc -fblocks -arch "$arch" -mmacosx-version-min=12.0 \
         -Ivendor/tinyasr/include macos/main.m "$stage/$arch.a" -Wl,-dead_strip \
-        -framework Cocoa -framework Carbon -framework Security -framework AudioToolbox \
+        -framework Cocoa -framework Carbon -framework Security -framework AudioToolbox -framework CoreAudio \
         -framework AVFoundation -framework ApplicationServices -framework CoreGraphics \
         -o "$stage/$arch"
 done

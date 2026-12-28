@@ -12,8 +12,8 @@ using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 
-[assembly: AssemblyTitle("Голосовая диктовка K.")]
-[assembly: AssemblyProduct("Голосовая диктовка K.")]
+[assembly: AssemblyTitle("k.voice · Голосовая диктовка")]
+[assembly: AssemblyProduct("k.voice")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyInformationalVersion("1.0.0")]
@@ -24,6 +24,8 @@ namespace Korovai {
         readonly Window window;
         readonly TextBlock caption;
         readonly System.Windows.Shapes.Ellipse dot;
+        double intensity;
+        const double QuietOpacity=.46;
         readonly DispatcherTimer timer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(80) };
         readonly Stopwatch elapsed = new Stopwatch();
         readonly DispatcherTimer dismiss=new DispatcherTimer {Interval=TimeSpan.FromSeconds(2.4)};
@@ -32,7 +34,9 @@ namespace Korovai {
             dismiss.Tick+=(s,e)=>Hide();
             caption=new TextBlock{Foreground=Brushes.FloralWhite, VerticalAlignment=VerticalAlignment.Center,
                 FontSize=14,FontWeight=FontWeights.SemiBold,Margin=new Thickness(10,0,0,0)};
-            dot=new System.Windows.Shapes.Ellipse {Width=12,Height=12,Fill=new SolidColorBrush(Color.FromRgb(231,59,44))};
+            caption.Typography.NumeralAlignment=FontNumeralAlignment.Tabular;
+            dot=new System.Windows.Shapes.Ellipse {Width=10,Height=10,Opacity=QuietOpacity,
+                Fill=new SolidColorBrush(Color.FromRgb(231,59,44)),VerticalAlignment=VerticalAlignment.Center};
             var content=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
             content.Children.Add(dot); content.Children.Add(caption);
             window=new Window{WindowStyle=WindowStyle.None, ResizeMode=ResizeMode.NoResize, AllowsTransparency=true,
@@ -43,11 +47,14 @@ namespace Korovai {
                 var h=new WindowInteropHelper(window).Handle;
                 SetWindowLong(h,-20,GetWindowLong(h,-20)|0x080000A0);
             };
-            timer.Tick+=(s,e)=>{
-                caption.Text="Запись   "+elapsed.Elapsed.ToString(@"mm\:ss");
-                dot.Opacity=.65+.35*Math.Sin(elapsed.Elapsed.TotalSeconds*5);
-                dot.Width=dot.Height=10+Math.Min(12,source.Level/950);
-            };
+            timer.Tick+=(s,e)=>Refresh();
+        }
+        internal void Refresh() {
+            if(source==null)return;
+            caption.Text="Запись   "+elapsed.Elapsed.ToString(@"mm\:ss");
+            double target=Math.Min(1,Math.Max(0,(source.Level-350)/7500.0));
+            intensity+=(target-intensity)*(target>intensity ? .55 : .22);
+            dot.Opacity=QuietOpacity+(1-QuietOpacity)*intensity;
         }
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int n);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int n,int value);
@@ -57,9 +64,17 @@ namespace Korovai {
             var rect=SystemParameters.WorkArea;
             window.Left=rect.Left+(rect.Width-window.Width)/2;
             window.Top=rect.Bottom-76;
+            intensity=0;
+            dot.Opacity=QuietOpacity;
+            caption.Width=96;
             source=mic; elapsed.Restart(); caption.Text="Запись   00:00"; window.Show(); timer.Start();
         }
-        internal void Wait(string label) { timer.Stop(); source=null; dot.Width=dot.Height=10; dot.Opacity=1; caption.Text=label; }
+        internal void Wait(string label) {
+            timer.Stop(); source=null;
+            dot.Opacity=QuietOpacity;
+            caption.Width=double.NaN;
+            caption.Text=label;
+        }
         internal void Message(string label) {
             dismiss.Stop();
             Wait(label);
@@ -74,9 +89,10 @@ namespace Korovai {
     }
 
     internal sealed class App : Application {
-        const string Title="Голосовая диктовка K.";
+        const string Title="k.voice · Голосовая диктовка";
         readonly Forms.NotifyIcon tray=new Forms.NotifyIcon();
         readonly Indicator indicator=new Indicator();
+        readonly PlaybackMute sound=new PlaybackMute();
         Settings settings;
         Shortcut shortcut;
         Panel panel;
@@ -97,7 +113,7 @@ namespace Korovai {
                     app.Startup+=(s,e)=>app.Start();
                     var listener=ThreadPool.RegisterWaitForSingleObject(show,(o,t)=>app.Dispatcher.BeginInvoke(
                         (Action)(()=>{if(app.panel!=null)app.panel.Show();})),null,Timeout.Infinite,false);
-                    try {app.Run();} finally {listener.Unregister(null);app.tray.Dispose();}
+                    try {app.Run();} finally {app.sound.Dispose();listener.Unregister(null);app.tray.Dispose();}
                 } catch(Exception ex) {
                     MessageBox.Show("Не удалось запустить приложение. "+ex.GetBaseException().Message,Title,MessageBoxButton.OK,MessageBoxImage.Error);
                 }
@@ -223,7 +239,7 @@ namespace Korovai {
             if(mic!=null) {
                 target=Shortcut.GetForegroundWindow(); focus=Shortcut.Focus();
                 field=settings.Paste && target!=settingsWindow ? Task.Run((Func<Shortcut.Field>)Shortcut.Field.Snapshot) : null;
-                mic.Stop.Set(); mic=null;
+                mic.Stop.Set(); mic=null; sound.Dispose();
                 tray.Icon=normal; indicator.Wait("Распознаю…"); return;
             }
             if(busy) return;
@@ -233,6 +249,7 @@ namespace Korovai {
             tray.Icon=recording; indicator.Start(capture);
             string resultHint=null;
             try {
+                sound.Begin();
                 var engineTask=loading;
                 string raw=await Task.Run(()=>{
                     // Queue the start of speech in memory if this is a cold launch.
@@ -277,6 +294,7 @@ namespace Korovai {
             } catch(InvalidOperationException ex) {resultHint="Не удалось записать звук.";Notify(ex.Message);}
               catch { resultHint="Диктовка не завершена. Проверьте микрофон и буфер обмена."; }
             finally {
+                sound.Dispose();
                 mic=null;field=null;capture.Stop.Dispose();
                 if(!exiting) {
                     tray.Icon=normal;
@@ -290,6 +308,7 @@ namespace Korovai {
         void Quit() {
             exiting=true;
             if(mic!=null)mic.Stop.Set();
+            sound.Dispose();
             shortcut.Dispose(); tray.Visible=false;
             Shutdown();
         }
