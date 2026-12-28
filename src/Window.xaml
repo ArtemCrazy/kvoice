@@ -116,13 +116,19 @@
    <Grid>
     <Border BorderThickness="0,0,0,1" BorderBrush="#C9C4B9"/>
     <StackPanel Orientation="Horizontal">
-     <Border Name="BasicMark" BorderThickness="0,0,0,3" Margin="0,0,22,0">
+     <Border Name="BasicMark" BorderThickness="0,0,0,3" Margin="0,0,18,0">
       <Button Name="BasicTab" Content="Диктовка" Style="{StaticResource TabLink}"/>
      </Border>
      <Border Name="AiMark" BorderThickness="0,0,0,3">
-      <Button Name="AiTab" Content="Стиль текста с ИИ" Style="{StaticResource TabLink}"/>
+      <Button Name="AiTab" Content="Стили ИИ" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Name="AboutMark" BorderThickness="0,0,0,3" Margin="22,0,0,0">
+     <Border Name="WordsMark" BorderThickness="0,0,0,3" Margin="18,0,0,0">
+      <Button Name="WordsTab" Content="Словарь" Style="{StaticResource TabLink}"/>
+     </Border>
+     <Border Name="HistoryMark" BorderThickness="0,0,0,3" Margin="18,0,0,0">
+      <Button Name="HistoryTab" Content="История" Style="{StaticResource TabLink}"/>
+     </Border>
+     <Border Name="AboutMark" BorderThickness="0,0,0,3" Margin="18,0,0,0">
       <Button Name="AboutTab" Content="Об авторе" Style="{StaticResource TabLink}"/>
      </Border>
     </StackPanel>
@@ -130,7 +136,7 @@
    <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <Grid>
      <StackPanel Name="Basic" Margin="0,0,0,6">
-      <Grid Height="94">
+      <Grid Height="84">
        <Canvas Name="Wave" Width="430" Height="80" HorizontalAlignment="Center" VerticalAlignment="Center"/>
        <Button Name="TryMic" Width="64" Height="64" Cursor="Hand" AutomationProperties.Name="Проверить микрофон" ToolTip="Нажмите, чтобы проверить микрофон">
         <Button.Template><ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate></Button.Template>
@@ -154,7 +160,11 @@
        <ComboBox Grid.Column="2" Name="Key" AutomationProperties.Name="Клавиша"/>
       </Grid>
       <TextBlock Name="Guide" Style="{StaticResource hint}" Text="Нажмите один раз, чтобы начать запись. Нажмите ещё раз, чтобы вставить текст."/>
-      <Border Margin="0,12" Height="1" Background="{StaticResource Line}"/>
+      <Border Margin="0,7" Height="1" Background="{StaticResource Line}"/>
+      <Grid Margin="0,0,0,10">
+       <TextBlock Text="Микрофон" Style="{StaticResource label}"/>
+       <ComboBox Name="InputDevice" Width="286" HorizontalAlignment="Right" AutomationProperties.Name="Микрофон"/>
+      </Grid>
       <Grid>
        <TextBlock Text="Язык речи" Style="{StaticResource label}"/>
        <ComboBox Name="Language" Width="156" HorizontalAlignment="Right" AutomationProperties.Name="Язык речи"/>
@@ -181,17 +191,36 @@
       <TextBlock Name="AIHint" Style="{StaticResource hint}" Margin="0,5,0,9"/>
       <StackPanel Name="Fields">
        <Grid Margin="0,0,0,5">
-        <TextBlock Text="Стиль" VerticalAlignment="Center"/>
-        <ComboBox Name="StyleChoice" Width="286" HorizontalAlignment="Right" AutomationProperties.Name="Стиль текста"/>
+        <ComboBox Name="StyleChoice" Width="286" HorizontalAlignment="Left" AutomationProperties.Name="Стиль текста"/>
+        <Button Name="NewStyle" Content="+ Новый стиль" HorizontalAlignment="Right" Padding="5,4" Foreground="#B32A1D"/>
+       </Grid>
+       <Grid Margin="0,0,0,6">
+        <TextBlock Text="Название" VerticalAlignment="Center"/>
+        <DockPanel Width="286" HorizontalAlignment="Right">
+         <Button Name="DeleteStyle" DockPanel.Dock="Right" Content="Удалить" FontSize="12" Padding="9,3" Foreground="#B32A1D"/>
+         <TextBox Name="StyleName" MaxLength="36" AutomationProperties.Name="Название стиля"/>
+        </DockPanel>
        </Grid>
        <Grid Margin="0,0,0,4">
-        <TextBlock Text="Клавиши стиля" VerticalAlignment="Center"/>
+        <TextBlock Text="Диктовать" VerticalAlignment="Center"/>
         <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
          <ComboBox Name="StyleMod" Width="176" AutomationProperties.Name="Модификатор стиля"/>
          <TextBlock Text="+" Margin="8,0" VerticalAlignment="Center"/>
          <ComboBox Name="StyleKey" Width="84" AutomationProperties.Name="Клавиша стиля"/>
         </StackPanel>
        </Grid>
+       <Grid Margin="0,0,0,4">
+        <TextBlock Text="Для выделения" VerticalAlignment="Center"/>
+        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+         <ComboBox Name="SelectionMod" Width="176" AutomationProperties.Name="Модификатор выделения"/>
+         <TextBlock Text="+" Margin="8,0" VerticalAlignment="Center"/>
+         <ComboBox Name="SelectionKey" Width="84" AutomationProperties.Name="Клавиша выделения"/>
+        </StackPanel>
+       </Grid>
+       <Button Name="Swap" Visibility="Collapsed" HorizontalAlignment="Left" Padding="0,5" Foreground="#B32A1D" FontSize="13"/>
+       <Expander Name="Bindings" Header="Все сочетания" FontSize="13" Margin="0,3,0,7">
+        <StackPanel Name="BindingsList" Margin="0,4,0,0"/>
+       </Expander>
        <Grid>
         <TextBlock Text="Инструкция для ИИ" VerticalAlignment="Center"/>
         <Button Name="RestorePrompt" Content="Вернуть исходную" FontSize="12" Foreground="#B32A1D"
@@ -199,6 +228,8 @@
        </Grid>
        <TextBox Name="StylePrompt" Height="72" Margin="0,3,0,8" AcceptsReturn="True" TextWrapping="Wrap"
         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="4000" AutomationProperties.Name="Инструкция для ИИ"/>
+       <Expander Name="Connection" Header="Подключение к ИИ" Margin="0,4,0,6">
+        <StackPanel Margin="0,8,0,0">
        <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="156"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <StackPanel Margin="0,0,10,0">
@@ -223,7 +254,32 @@
         <Button Name="TestApi" Content="Проверить подключение" Foreground="#B32A1D" FontSize="12" Padding="5,4" HorizontalAlignment="Right"
          ToolTip="Отправить инструкцию и тестовую фразу провайдеру. Запрос может быть платным."/>
        </Grid>
+        </StackPanel>
+       </Expander>
       </StackPanel>
+     </StackPanel>
+     <StackPanel Name="Words" Visibility="Collapsed" Margin="0,18,0,12">
+      <TextBlock Text="Личный словарь" Style="{StaticResource label}"/>
+      <TextBlock Text="Заменяет целые слова и фразы без интернета и ИИ. Например, «крейзи студио» → «Crazy Studio»." Style="{StaticResource hint}" Margin="0,6,0,14"/>
+      <Grid Margin="0,0,0,6">
+       <TextBlock Text="Как звучит" Style="{StaticResource hint}"/>
+       <TextBlock Text="Как написать" Style="{StaticResource hint}" Margin="210,0,0,0"/>
+      </Grid>
+      <StackPanel Name="Rules"/>
+      <Button Name="AddRule" Content="+ Добавить замену" Foreground="#B32A1D" Padding="0,6" HorizontalAlignment="Left"/>
+      <Border Margin="0,12" Height="1" Background="{StaticResource Line}"/>
+      <TextBlock Text="Проверить на фразе" Style="{StaticResource label}"/>
+      <TextBox Name="Example" Margin="0,8,0,6" MaxLength="1000" AutomationProperties.Name="Тестовая фраза"/>
+      <TextBlock Name="ExampleResult" Style="{StaticResource hint}"/>
+     </StackPanel>
+     <StackPanel Name="History" Visibility="Collapsed" Margin="0,18,0,12">
+      <Grid>
+       <TextBlock Text="Сохранять последние 20 диктовок" Style="{StaticResource label}"/>
+       <CheckBox Name="KeepHistory" HorizontalAlignment="Right" AutomationProperties.Name="Сохранять историю"/>
+      </Grid>
+      <TextBlock Name="HistoryHint" Style="{StaticResource hint}" Margin="0,6,0,10"/>
+      <Button Name="ClearHistory" Content="Очистить историю" Foreground="#B32A1D" HorizontalAlignment="Left" Padding="0,5"/>
+      <StackPanel Name="Entries" Margin="0,6,0,0"/>
      </StackPanel>
      <StackPanel Name="About" Visibility="Collapsed" Margin="0,24,0,12">
       <TextBlock Text="Артём Коровай" FontSize="22" FontFamily="Georgia" FontWeight="Bold" Margin="0,0,0,16"/>

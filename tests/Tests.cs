@@ -24,6 +24,66 @@ namespace Korovai {
             if(!ok) throw new Exception(what);
             Console.WriteLine("OK  "+what);
         }
+        static void LocalTests() {
+            var words=new Lexicon(new[]{
+                new Replacement{From="мак",To="Mac"},new Replacement{From="мак бук",To="MacBook"},
+                new Replacement{From="крейзи студио",To="Crazy Studio"},new Replacement{From="mac",To="$1"}
+            });
+            Check(words.Replace("МАК, макет, мак   бук! Крейзи Студио и mac.")=="Mac, макет, MacBook! Crazy Studio и $1.","dictionary uses whole phrases, longest first and literal output");
+            Check(new Lexicon(null).Replace("мак")=="мак","no dictionary before opting in");
+            try {new Lexicon(new[]{new Replacement{From="тест",To="1"},new Replacement{From="Тест ",To="2"}});throw new Exception("duplicate rule accepted");}
+            catch(ArgumentException){Check(true,"reject ambiguous replacements");}
+            var folder=Path.Combine(".build","test-"+Guid.NewGuid().ToString("N"));
+            var history=new DictationHistory(folder);
+            for(int i=0;i<22;i++)history.Add("test-local "+i);
+            history=new DictationHistory(folder);
+            Check(history.Items.Count()==20 && history.Items.First()=="test-local 21" && history.Items.Last()=="test-local 2","last twenty dictations survive restart");
+            Check(!Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(folder,"history.bin"))).Contains("test-local"),"encrypted history on disk");
+            history.Clear();
+            Check(!history.Items.Any() && !Directory.EnumerateFiles(folder).Any(),"history removed from disk");
+            Directory.Delete(folder);
+            var field=new Shortcut.Field{Id=new[]{7},Selected="А"};
+            Check(Shortcut.Field.SameSelection(field,new Shortcut.Field{Id=new[]{7},Selected="А"}) &&
+                !Shortcut.Field.SameSelection(field,new Shortcut.Field{Id=new[]{7},Selected="Б"}) &&
+                !Shortcut.Field.SameSelection(field,new Shortcut.Field{Id=new[]{8},Selected="А"}) &&
+                !Shortcut.Field.SameSelection(field,null),"selection change stops replacement");
+            Check(ApiError.Explain(401).Contains("ключ") && ApiError.Explain(402).Contains("средств") &&
+                ApiError.Explain(404).Contains("Модель") && ApiError.Explain(429).Contains("лимит"),"actionable API errors");
+        }
+        static void ToolsTests(Panel panel) {
+            panel.Library(false);panel.Window.UpdateLayout();
+            var last=panel.Get<Button>("AboutTab");
+            Check(last.TranslatePoint(new System.Windows.Point(last.ActualWidth,0),panel.Window).X<478,"five tabs fit");
+            var row=(StackPanel)panel.Get<StackPanel>("Rules").Children[0];
+            ((TextBox)row.Children[0]).Text="крейзи студио";((TextBox)row.Children[2]).Text="Crazy Studio";
+            panel.Get<TextBox>("Example").Text="Это крейзи студио.";
+            Check(panel.Get<TextBlock>("ExampleResult").Text=="Это Crazy Studio.","live dictionary preview");
+            panel.Tab(true);
+            var choice=panel.Get<ComboBox>("StyleChoice");
+            choice.SelectedIndex=3;
+            panel.Get<ComboBox>("StyleKey").SelectedItem="V";
+            var swap=panel.Get<Button>("Swap");
+            Check(swap.IsVisible && ((TextBlock)swap.Content).Text.Contains("Разговорный"),"show shortcut owner before save");
+            swap.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            choice.SelectedIndex=2;
+            Check((string)panel.Get<ComboBox>("StyleKey").SelectedItem=="K","swap keyboard assignments");
+            panel.Get<Button>("NewStyle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            panel.Get<TextBox>("StyleName").Text="Клиенту";
+            panel.Get<TextBox>("StylePrompt").Text="Сделай вежливо";
+            panel.Get<ComboBox>("SelectionMod").SelectedItem="Ctrl + Alt";
+            panel.Get<ComboBox>("SelectionKey").SelectedItem="Y";
+            Settings applied=null;
+            panel.Apply=s=>{applied=s;return "test";};
+            panel.Get<Button>("Save").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var js=new JavaScriptSerializer();
+            var copy=js.Deserialize<Settings>(js.Serialize(applied));
+            Check(copy.Count==6 && copy.Names[5]=="Клиенту" && copy.StyleKey(5)==0 && copy.SelectionKeys[5]==768+'Y' &&
+                copy.Prompt(5)=="Сделай вежливо" && copy.Dictionary.Length==1,"custom style and selection key survive serialization");
+            panel.Get<Button>("DeleteStyle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(choice.Items.Count==5,"remove added style");
+            panel.Reset();
+            Check(panel.CurrentDevice=="" && !panel.Modified(),"system microphone default and discard drafts");
+        }
         static void UpdateTests() {
             Check(new JavaScriptSerializer().Deserialize<Settings>("{}").AutoUpdate,"automatic checks on legacy settings");
             using(var key=new RSACryptoServiceProvider(3072)) {
@@ -162,12 +222,14 @@ namespace Korovai {
                 Check(Ai().GetAwaiter().GetResult(),"local chat completions");
                 var app = new Application();
                 RecordingTests();
+                LocalTests();
                 var panel=new Panel(new Settings());
                 panel.Window.WindowStartupLocation=WindowStartupLocation.Manual;
                 panel.Window.Left=-12000;
                 panel.Window.ShowActivated=false;
                 panel.Window.ShowInTaskbar=false;
                 panel.Window.Show();
+                ToolsTests(panel);
                 var helper=new WindowInteropHelper(panel.Window);
                 var handle=helper.EnsureHandle();
                 int toggles=0;
@@ -194,6 +256,17 @@ namespace Korovai {
                     Check(shortcut.Bind(combo)==null,"turn off AI bindings");
                     routed=99;SendMessage(handle,0x312,(IntPtr)(7*256+120),IntPtr.Zero);
                     Check(routed==99,"disabled styles cannot trigger");
+                    combo.Smart=true;combo.StyleKeys[1]=0;combo.SelectionKeys[2]=7*256+118;
+                    Check(shortcut.Bind(combo)==null,"register selection shortcut");
+                    SendMessage(handle,0x312,(IntPtr)(7*256+118),IntPtr.Zero);
+                    Check(routed==Shortcut.Selection+2,"separate edit route");
+                    int cancels=0;
+                    shortcut.Cancel=()=>cancels++;
+                    Check(shortcut.EnableEscape(),"register temporary Esc");
+                    SendMessage(handle,0x312,(IntPtr)3000,IntPtr.Zero);
+                    shortcut.DisableEscape();
+                    SendMessage(handle,0x312,(IntPtr)3000,IntPtr.Zero);
+                    Check(cancels==1,"Esc only active during recording");
                     panel.Window.Show();
                 }
                 panel.Tab(false,true);
@@ -325,6 +398,7 @@ namespace Korovai {
                         panel.Get<ComboBox>("StyleChoice").SelectedIndex=1;
                         panel.Get<PasswordBox>("Secret").Password="test-local";
                         panel.Get<ComboBox>("Provider").SelectedIndex=3;
+                        panel.Get<Expander>("Connection").IsExpanded=false;
                     }
                     var root=(FrameworkElement)panel.Window.Content;
                     panel.Window.UpdateLayout();

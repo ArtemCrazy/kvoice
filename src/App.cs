@@ -85,7 +85,7 @@ namespace Korovai {
             caption.Width=double.NaN;
             caption.Text=label;
         }
-        internal void Message(string label) {
+        internal void Message(string label,bool autoHide=true) {
             dismiss.Stop();
             Wait(label);
             var area=SystemParameters.WorkArea;
@@ -93,7 +93,7 @@ namespace Korovai {
             window.Left=area.Left+(area.Width-window.Width)/2;
             window.Top=area.Bottom-76;
             window.Show();
-            dismiss.Start();
+            if(autoHide)dismiss.Start();
         }
         internal void Hide() {dismiss.Stop();timer.Stop(); window.Hide(); source=null;}
     }
@@ -153,6 +153,7 @@ namespace Korovai {
             panel=new Panel(settings);
             settingsWindow=new WindowInteropHelper(panel.Window).EnsureHandle();
             shortcut=new Shortcut(HwndSource.FromHwnd(settingsWindow),Toggle);
+            shortcut.Cancel=CancelRecording;
             var keyError=shortcut.Bind(settings);
             if(keyError!=null) {
                 warning=keyError;
@@ -165,6 +166,7 @@ namespace Korovai {
             tray.Icon=normal;
             tray.ContextMenuStrip=new Forms.ContextMenuStrip();
             tray.ContextMenuStrip.Items.Add("Настройки",null,(s,e)=>panel.Show());
+            tray.ContextMenuStrip.Items.Add("История диктовок",null,(s,e)=>{panel.Show();panel.Library(true);});
             updateItem=tray.ContextMenuStrip.Items.Add("Проверить обновления",null,(s,e)=>CheckUpdate(true));
             panel.Get<Button>("CheckUpdate").Click+=(s,e)=>CheckUpdate(true);
             tray.BalloonTipClicked+=(s,e)=>{if(available!=null)CheckUpdate(true);};
@@ -264,10 +266,48 @@ namespace Korovai {
             if(!exiting) tray.ShowBalloonTip(3500,Title,message,Forms.ToolTipIcon.Info);
         }
         bool testingMic;
+        volatile bool cancelled;
+        void CancelRecording() {
+            if(mic==null)return;
+            cancelled=true;
+            shortcut.DisableEscape();
+            mic.Stop.Set();mic=null;
+            sound.Dispose();Play(stopTone);
+            tray.Icon=normal;
+            indicator.Hide();
+        }
+        async Task EditSelection(int index) {
+            var window=Shortcut.GetForegroundWindow();
+            var control=Shortcut.Focus();
+            if(window==settingsWindow || window==IntPtr.Zero || control==IntPtr.Zero) {
+                indicator.Message("Выделите текст в другом окне.");return;
+            }
+            busy=true;
+            try {
+                var read=Task.Run((Func<Shortcut.Field>)Shortcut.Field.SelectionSnapshot);
+                if(await Task.WhenAny(read,Task.Delay(800))!=read || read.Result==null ||
+                    window!=Shortcut.GetForegroundWindow() || control!=Shortcut.Focus()) {
+                    if(!exiting)indicator.Message("Нет доступного выделения до 20 000 знаков.");
+                    return;
+                }
+                if(exiting)return;
+                indicator.Message("Редактирую…",false);
+                var style=settings.ForStyle(index);
+                string result=await style.Clean(read.Result.Selected);
+                if(exiting)return;
+                string hint=await Shortcut.Insert(result,settings.Paste,window,control,null,read.Result);
+                if(hint==null)indicator.Hide();else indicator.Message(hint);
+            } catch(System.Runtime.InteropServices.ExternalException) {
+                if(!exiting)indicator.Message("Не удалось скопировать результат.");
+            } catch(Exception e) {
+                if(!exiting)indicator.Message(ApiError.Describe(e));
+            } finally {busy=false;Announce();}
+        }
         async void Toggle(int style) {
             if(exiting) return;
             if(mic!=null) {
                 if(style==-2 && !testingMic){panel.Status("Завершите запись горячей клавишей.");return;}
+                shortcut.DisableEscape();
                 target=Shortcut.GetForegroundWindow(); focus=Shortcut.Focus();
                 field=!testingMic && settings.Paste && target!=settingsWindow ? Task.Run((Func<Shortcut.Field>)Shortcut.Field.Snapshot) : null;
                 mic.Stop.Set(); mic=null; sound.Dispose();
@@ -277,11 +317,14 @@ namespace Korovai {
                 return;
             }
             if(busy) return;
+            if(style>=Shortcut.Selection){await EditSelection(style-Shortcut.Selection);return;}
             if(loading==null || loading.IsFaulted) {Notify("Модель недоступна. Перезапустите приложение.");return;}
             busy=true;
             testingMic=style==-2;
             var selected=settings.ForStyle(style);
-            var capture=mic=new Microphone();
+            cancelled=false;
+            var capture=mic=new Microphone{Device=testingMic?panel.CurrentDevice:settings.InputDevice};
+            if(!shortcut.EnableEscape())Notify("Esc занят другой программой. Чтобы завершить запись, нажмите сочетание ещё раз.");
             tray.Icon=recording;
             if(testingMic)panel.Preview(capture,"Говорите. Нажмите ещё раз для остановки.");
             else indicator.Start(capture);
@@ -295,6 +338,7 @@ namespace Korovai {
                     Speech engine=null;
                     try {
                         capture.Record((pcm,n)=>{
+                            if(cancelled)return;
                             if(engine==null && !engineTask.IsCompleted && first.Count<80) {
                                 var copy=new float[n]; Array.Copy(pcm,copy,n); first.Add(copy);return;
                             }
@@ -305,6 +349,7 @@ namespace Korovai {
                             }
                             engine.Feed(pcm,n);
                         });
+                        if(cancelled)return "";
                         if(engine==null) {
                             if(first.Count==0)return "";
                             engine=engineTask.GetAwaiter().GetResult();engine.Begin(settings.Language);
@@ -313,30 +358,35 @@ namespace Korovai {
                         return engine.End();
                     } finally {if(engine!=null)engine.Cancel();}
                 });
-                if(exiting) return;
+                if(exiting || cancelled) return;
                 if(raw.Length==0) {resultHint="Речь не распознана. Повторите фразу.";return;}
-                if(testingMic){resultHint=raw;return;}
-                string text=raw;
-                bool failed=false;
+                var lexicon=testingMic ? panel.CurrentLexicon() : new Lexicon(settings.Dictionary);
+                string text=lexicon.Replace(raw);
+                if(testingMic){resultHint=text;return;}
+                string failure=null;
                 if(selected.Smart) {
                     indicator.Wait("Редактирую…");
-                    try { text=await selected.Clean(raw); }
-                    catch {failed=true;}
+                    try { text=await selected.Clean(text); }
+                    catch(Exception e){failure=ApiError.Describe(e);}
                 }
                 if(exiting) return;
                 indicator.Hide();
+                if(settings.KeepHistory)panel.Remember(text);
                 bool inSettings=target==settingsWindow;
                 string message=await Shortcut.Insert(text,settings.Paste && !inSettings,target,focus,field);
                 if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
-                if(failed) message="ИИ недоступен. Текст без правок. "+message;
+                if(failure!=null) {Notify(failure+" Использован текст без правок ИИ."); if(message==null)message=failure;}
                 if(message!=null) resultHint=message;
-            } catch(InvalidOperationException ex) {resultHint="Не удалось записать звук.";Notify(ex.Message);}
+            } catch(ArgumentException ex) {resultHint=ex.Message;}
+              catch(InvalidOperationException ex) {resultHint="Не удалось записать звук.";Notify(ex.Message);}
               catch { resultHint="Диктовка не завершена. Проверьте микрофон и буфер обмена."; }
             finally {
+                shortcut.DisableEscape();
                 sound.Dispose();
                 mic=null;field=null;capture.Stop.Dispose();
                 if(!exiting) {
                     tray.Icon=normal;
+                    if(cancelled)resultHint=testingMic?"Запись отменена.":null;
                     if(testingMic)panel.Preview(null,resultHint??"Проверка завершена.");
                     else if(resultHint==null) indicator.Hide();
                     else indicator.Message(resultHint);

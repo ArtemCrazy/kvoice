@@ -145,6 +145,29 @@ namespace Korovai {
         [DllImport(Dll)] static extern int waveInStart(IntPtr h);
         [DllImport(Dll)] static extern int waveInReset(IntPtr h);
         [DllImport(Dll)] static extern int waveInClose(IntPtr h);
+        [DllImport(Dll)] static extern uint waveInGetNumDevs();
+        [DllImport(Dll,CharSet=CharSet.Unicode)] static extern uint waveInGetDevCapsW(UIntPtr id,out Caps caps,uint size);
+        [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+        struct Caps {
+            public ushort maker,product;
+            public uint version;
+            [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string name;
+            public uint formats;
+            public ushort channels,reserved;
+        }
+        internal static Dictionary<string,uint> Devices() {
+            var result=new Dictionary<string,uint>{{"Системный",uint.MaxValue}};
+            uint count=waveInGetNumDevs();
+            for(uint i=0;i<count;i++) {
+                Caps caps;
+                if(waveInGetDevCapsW((UIntPtr)i,out caps,(uint)Marshal.SizeOf(typeof(Caps)))!=0)continue;
+                string name=caps.name;
+                for(int n=2;result.ContainsKey(name);n++)name=caps.name+" ("+n+")";
+                result.Add(name,i);
+            }
+            return result;
+        }
+        internal string Device;
         internal static bool SupportsRecordingFormat() {
             var fmt = InputFormat();
             IntPtr unused;
@@ -189,7 +212,10 @@ namespace Korovai {
             var pcm = new float[Samples];
             using (var signal = new AutoResetEvent(false)) {
                 IntPtr h;
-                Check(waveInOpen(out h, uint.MaxValue, ref fmt, signal.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, 0x50000));
+                uint device=uint.MaxValue;
+                if(!string.IsNullOrEmpty(Device) && !Devices().TryGetValue(Device,out device))
+                    throw new InvalidOperationException("Выбранный микрофон отключён. Выберите другой в настройках.");
+                Check(waveInOpen(out h, device, ref fmt, signal.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, 0x50000));
                 try {
                     for (int i=0;i<24;i++) {
                         var p = Marshal.AllocHGlobal(Size+Samples*2);
