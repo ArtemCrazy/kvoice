@@ -1,0 +1,233 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Speech.AudioFormat;
+using System.Speech.Synthesis;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Web.Script.Serialization;
+
+namespace Korovai {
+    internal static class Tests {
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+        static void Check(bool ok, string what) {
+            if(!ok) throw new Exception(what);
+            Console.WriteLine("OK  "+what);
+        }
+        static void UpdateTests() {
+            Check(new JavaScriptSerializer().Deserialize<Settings>("{}").AutoUpdate,"automatic checks on legacy settings");
+            using(var key=new RSACryptoServiceProvider(3072)) {
+                key.PersistKeyInCsp=false;
+                var bytes=Encoding.UTF8.GetBytes("package");
+                string hash;
+                using(var sha=SHA256.Create())hash=BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","");
+                Func<string,byte[]> signed=version=>{
+                    byte[] body=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new {version,windows=hash,notes="Проверка"}));
+                    return key.SignData(body,"SHA256").Concat(body).ToArray();
+                };
+                Check(Updates.Parse(signed(Updates.Current),key)==null && Updates.Parse(signed("0.9.9"),key)==null,"no downgrade or reinstall");
+                var raw=signed("10.2.3");
+                var release=Updates.Parse(raw,key);
+                release.VerifyPackage(bytes);
+                Check(release.notes=="Проверка","signed release and payload");
+                raw[0]^=1;
+                try {Updates.Parse(raw,key);throw new Exception("bad signature accepted");}catch(InvalidDataException){}
+                try {release.VerifyPackage(raw);throw new Exception("bad package accepted");}catch(InvalidDataException){}
+                try {Updates.Verify(signed("10.2.3"));throw new Exception("untrusted signer");}catch(InvalidDataException){}
+                Check(true,"reject tampered signature, package and unrelated keys");
+            }
+            var dir=Directory.CreateDirectory(Path.Combine(".build",Guid.NewGuid().ToString("N"))).FullName;
+            string exe=Path.Combine(dir,"dictation.exe"),next=exe+".new",old=exe+".previous";
+            File.WriteAllText(exe,"old");File.WriteAllText(next,"new");
+            try {Updates.Swap(exe,next,old,()=>{throw new IOException();});}catch(IOException){}
+            Check(File.ReadAllText(exe)=="old" && File.Exists(next),"restore original if launch fails");
+            Updates.Swap(exe,next,old,()=>{});
+            Check(File.ReadAllText(exe)=="new" && File.ReadAllText(old)=="old","replacement in place");
+            File.Delete(exe);File.Delete(old);Directory.Delete(dir);
+        }
+        [STAThread] static int Main() {
+            try {
+                Console.OutputEncoding=Encoding.UTF8;
+                UpdateTests();
+                var settings=new Settings();
+                Check(settings.Paste && !settings.Smart && settings.GetKey()=="" && settings.Language=="ru","offline defaults");
+                Console.WriteLine("WinMM 16 kHz mono supported: "+Microphone.SupportsRecordingFormat());
+                Check(settings.Mods==1 && settings.Key==81 && !settings.AutoStart, "Alt+Q and opt-in Windows startup");
+                var registry=Microsoft.Win32.Registry.CurrentUser;
+                string path=@"Software\KorovaiDictationTest-"+Guid.NewGuid().ToString("N");
+                try {
+                    using (var key=registry.CreateSubKey(path)) {
+                        StartupEntry.Write(key,true);
+                        Check(StartupEntry.Matches(key) && StartupEntry.Command.StartsWith("\"") && StartupEntry.Command.EndsWith(".exe\""), "quoted startup command");
+                        StartupEntry.Write(key,false);
+                        Check(key.GetValue("KorovaiDictation")==null,"startup removal");
+                    }
+                } finally {registry.DeleteSubKey(path,false);}
+                Check(settings.Clean("без сети").Result=="без сети","AI off");
+                var styles=new Settings();
+                var instructions=new System.Collections.Generic.HashSet<string>();
+                for(int i=0;i<Settings.Styles.Length;i++) {
+                    styles.Style=i; instructions.Add(styles.Instruction());
+                }
+                Check(instructions.Count==4 && instructions.Any(s=>s.Contains("деловом")),"four distinct editing styles");
+                IntPtr a=(IntPtr)13,b=(IntPtr)14;
+                Check(Shortcut.CanPaste(a,b,a,b,1) && !Shortcut.CanPaste(a,b,b,b,0) &&
+                    !Shortcut.CanPaste(a,b,a,a,0) && !Shortcut.CanPaste(a,b,a,b,4) &&
+                    !Shortcut.CanPaste(a,IntPtr.Zero,a,IntPtr.Zero,0),"paste target, missing focus and menu guard");
+                var oldField=new Shortcut.Field{Id=new[]{4,1}};
+                Check(!Shortcut.Field.Changed(oldField,new Shortcut.Field{Id=new[]{4,1}}) &&
+                    Shortcut.Field.Changed(oldField,new Shortcut.Field{Id=new[]{4,2}}) &&
+                    Shortcut.Field.Changed(oldField,new Shortcut.Field{Blocked=true}),"different fields in one browser window");
+                settings.SetKey("test-only-no-credential");
+                var js=new JavaScriptSerializer();
+                string data=js.Serialize(settings);
+                Check(!data.Contains("test-only-no-credential") && js.Deserialize<Settings>(data).GetKey()=="test-only-no-credential","protected settings");
+                settings.Endpoint="http://example.org";
+                bool blocked=false;
+                try {settings.Address();}catch(ArgumentException){blocked=true;}
+                Check(blocked,"plain remote HTTP blocked");
+                Check(Ai().GetAwaiter().GetResult(),"local chat completions");
+                var app = new Application();
+                var panel=new Panel(new Settings());
+                panel.Window.WindowStartupLocation=WindowStartupLocation.Manual;
+                panel.Window.Left=-12000;
+                panel.Window.ShowActivated=false;
+                panel.Window.ShowInTaskbar=false;
+                panel.Window.Show();
+                var helper=new WindowInteropHelper(panel.Window);
+                var handle=helper.EnsureHandle();
+                int toggles=0;
+                using(var shortcut=new Shortcut(HwndSource.FromHwnd(handle),()=>toggles++)) {
+                    Check(shortcut.Bind(7,121) && !shortcut.Bind(2,86),"hotkey registration and Ctrl+V protection");
+                    panel.Window.Hide();
+                    for(int i=0;i<12;i++) SendMessage(handle,0x312,(IntPtr)1,IntPtr.Zero);
+                    Check(toggles==12,"twelve hotkey messages received while settings hidden");
+                    panel.Window.Show();
+                }
+                panel.Get<ComboBox>("Language").SelectedIndex=1;
+                panel.Get<ComboBox>("Language").SelectedIndex=0;
+                Render(panel);
+                Check((string)panel.Get<ComboBox>("Modifier").SelectedItem=="Alt" && (string)panel.Get<ComboBox>("Key").SelectedItem=="Q","Alt and Q selected");
+                panel.Tab(false);
+                var picker=panel.Get<ComboBox>("Modifier");
+                Check(panel.Window.FindName("Change")==null && picker.IsEnabled && panel.Get<ComboBox>("Key").IsEnabled,"shortcut selection uses only two lists");
+                Check(panel.Get<Button>("AiTab").Template.Triggers.Count==0 && panel.Get<Button>("BasicTab").Template==panel.Get<Button>("AiTab").Template,"tabs avoid the generic button focus outline");
+                picker.SelectedIndex=2;
+                panel.Get<ComboBox>("Key").SelectedItem="Пробел";
+                picker.SelectedItem="Alt";
+                panel.Get<ComboBox>("Key").SelectedItem="Q";
+                panel.Get<CheckBox>("AutoStart").IsChecked=true;
+                panel.Get<CheckBox>("AutoUpdate").IsChecked=false;
+                panel.Get<ComboBox>("StyleChoice").SelectedIndex=1;
+                Settings applied=null;
+                panel.Apply=next=>{ applied=next; return "test"; };
+                panel.Get<Button>("Save").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(applied!=null && applied.Mods==1 && applied.Key==81 && applied.AutoStart,"Alt+Q and startup apply together");
+                Check(!applied.AutoUpdate && panel.Get<TextBlock>("Version").Text.Contains(Updates.Current),"version and disabled automatic checks");
+                Check(applied.Style==1 && applied.Instruction().Contains("деловом"),"business style selected and applied");
+                panel.Window.Hide();
+                Check(panel.Get<PasswordBox>("Secret").Password.Length==0,"provider switch clears password");
+                panel.Get<PasswordBox>("Secret").Password="test-local";
+                panel.Get<TextBox>("Endpoint").Text="http://127.0.0.1:11434/v1";
+                Check(panel.Get<PasswordBox>("Secret").Password.Length==0,"address change clears password");
+                using(var icon=new Icon(typeof(App).Assembly.GetManifestResourceStream("record.ico"))) {
+                    Check(icon.Width>0,"tray resource");
+                }
+                Task.Run((Action)Recognize).GetAwaiter().GetResult();
+                app.Shutdown();
+                return 0;
+            }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        }
+
+        static async Task<bool> Ai() {
+            var listener=new TcpListener(IPAddress.Loopback,0);
+            listener.Start();
+            try {
+                var cfg=new Settings{Smart=true,Endpoint="http://127.0.0.1:"+((IPEndPoint)listener.LocalEndpoint).Port+"/v1", Model="trial"};
+                cfg.SetKey("test-local");
+                var task=cfg.Clean("привет");
+                var connect=listener.AcceptTcpClientAsync();
+                if(await Task.WhenAny(connect,Task.Delay(4000))!=connect) return false;
+                using(var socket=await connect)
+                using(var stream=socket.GetStream()) {
+                    var bytes=new byte[8192];
+                    int n=await stream.ReadAsync(bytes,0,bytes.Length);
+                    var headers=Encoding.UTF8.GetString(bytes,0,n);
+                    if(!headers.Contains("POST /v1/chat/completions ") || !headers.Contains("Bearer test-local"))return false;
+                    var response=Encoding.UTF8.GetBytes("{\"choices\":[{\"message\":{\"content\":\"Привет!\"}}]}");
+                    var head=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: "+response.Length+"\r\n\r\n");
+                    await stream.WriteAsync(head,0,head.Length);
+                    await stream.WriteAsync(response,0,response.Length);
+                    return await task=="Привет!";
+                }
+            } finally {listener.Stop();}
+        }
+
+        static void Render(Panel panel) {
+            var image=new RenderTargetBitmap(1000,640,96,96,PixelFormats.Pbgra32);
+            var visual=new DrawingVisual();
+            using(var dc=visual.RenderOpen()) {
+                for(int i=0;i<2;i++) {
+                    if(i==1) {
+                        panel.Tab(true);
+                        var check=panel.Get<CheckBox>("Smart");
+                        check.IsChecked=true;
+                        check.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                        panel.Get<ComboBox>("StyleChoice").SelectedIndex=1;
+                        panel.Get<PasswordBox>("Secret").Password="test-local";
+                        panel.Get<ComboBox>("Provider").SelectedIndex=3;
+                    }
+                    var root=(FrameworkElement)panel.Window.Content;
+                    panel.Window.UpdateLayout();
+                    root.Measure(new System.Windows.Size(496,1000));
+                    root.Arrange(new Rect(0,0,496,root.DesiredSize.Height));
+                    root.UpdateLayout();
+                    var size=root.RenderSize;
+                    var bitmap=new RenderTargetBitmap(496,(int)Math.Ceiling(size.Height),96,96,PixelFormats.Pbgra32);
+                    bitmap.Render(root);
+                    dc.DrawImage(bitmap,new Rect(i*504,0,496,size.Height));
+                    Check(size.Height<635 && size.Height>400,"settings layout "+size);
+                }
+            }
+            image.Render(visual);
+            var png=new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(image));
+            using(var f=File.Create(".build/panels.png"))png.Save(f);
+        }
+
+        static void Recognize() {
+            var speech=new Speech(Path.GetFullPath(".build/runtime"));
+            speech.Begin("ru");
+            for(int n=0;n<10;n++)speech.Feed(new float[1024],1024);
+            Check(speech.End()=="","silence");
+            using(var voice=new SpeechSynthesizer())
+            using(var sound=new MemoryStream()) {
+                var ru=voice.GetInstalledVoices().FirstOrDefault(x=>x.Enabled && x.VoiceInfo.Culture.TwoLetterISOLanguageName=="ru");
+                if(ru==null) {Console.WriteLine("SKIP: Russian SAPI voice not installed");return;}
+                voice.SelectVoice(ru.VoiceInfo.Name);
+                voice.SetOutputToAudioStream(sound,new SpeechAudioFormatInfo(16000,AudioBitsPerSample.Sixteen,AudioChannel.Mono));
+                voice.Speak("Привет, ты сегодня будешь в офисе? Давай обсудим новый проект.");
+                voice.SetOutputToNull();
+                byte[] audio=sound.ToArray();
+                speech.Begin("ru");
+                for(int i=0;i<audio.Length;i+=2048) {
+                    var frame=new float[Math.Min(audio.Length-i,2048)/2];
+                    for(int j=0;j<frame.Length;j++)frame[j]=BitConverter.ToInt16(audio,i+2*j)/32768f;
+                    speech.Feed(frame,frame.Length);
+                }
+                string text=speech.End();
+                Console.WriteLine(text);
+                Check(text.ToLowerInvariant().Contains("проект") && text.ToLowerInvariant().Contains("привет"),"Russian streaming recognition");
+            }
+        }
+    }
+}

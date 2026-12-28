@@ -1,0 +1,296 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
+using Drawing = System.Drawing;
+
+[assembly: AssemblyTitle("Голосовая диктовка K.")]
+[assembly: AssemblyProduct("Голосовая диктовка K.")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyCopyright("GPL-3.0-or-later")]
+
+namespace Korovai {
+    internal sealed class Indicator {
+        readonly Window window;
+        readonly TextBlock caption;
+        readonly System.Windows.Shapes.Ellipse dot;
+        readonly DispatcherTimer timer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(80) };
+        readonly Stopwatch elapsed = new Stopwatch();
+        readonly DispatcherTimer dismiss=new DispatcherTimer {Interval=TimeSpan.FromSeconds(2.4)};
+        Microphone source;
+        internal Indicator() {
+            dismiss.Tick+=(s,e)=>Hide();
+            caption=new TextBlock{Foreground=Brushes.FloralWhite, VerticalAlignment=VerticalAlignment.Center,
+                FontSize=14,FontWeight=FontWeights.SemiBold,Margin=new Thickness(10,0,0,0)};
+            dot=new System.Windows.Shapes.Ellipse {Width=12,Height=12,Fill=new SolidColorBrush(Color.FromRgb(231,59,44))};
+            var content=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+            content.Children.Add(dot); content.Children.Add(caption);
+            window=new Window{WindowStyle=WindowStyle.None, ResizeMode=ResizeMode.NoResize, AllowsTransparency=true,
+                Background=Brushes.Transparent,Topmost=true,ShowInTaskbar=false,ShowActivated=false,Focusable=false,
+                IsHitTestVisible=false,Width=216,Height=44,
+                Content=new Border{Background=new SolidColorBrush(Color.FromRgb(18,18,18)),CornerRadius=new CornerRadius(22),Child=content}};
+            window.SourceInitialized+=(s,e)=>{
+                var h=new WindowInteropHelper(window).Handle;
+                SetWindowLong(h,-20,GetWindowLong(h,-20)|0x080000A0);
+            };
+            timer.Tick+=(s,e)=>{
+                caption.Text="Запись   "+elapsed.Elapsed.ToString(@"mm\:ss");
+                dot.Opacity=.65+.35*Math.Sin(elapsed.Elapsed.TotalSeconds*5);
+                dot.Width=dot.Height=10+Math.Min(12,source.Level/950);
+            };
+        }
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int n);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int n,int value);
+        internal void Start(Microphone mic) {
+            dismiss.Stop();
+            window.Width=216;
+            var rect=SystemParameters.WorkArea;
+            window.Left=rect.Left+(rect.Width-window.Width)/2;
+            window.Top=rect.Bottom-76;
+            source=mic; elapsed.Restart(); caption.Text="Запись   00:00"; window.Show(); timer.Start();
+        }
+        internal void Wait(string label) { timer.Stop(); source=null; dot.Width=dot.Height=10; dot.Opacity=1; caption.Text=label; }
+        internal void Message(string label) {
+            dismiss.Stop();
+            Wait(label);
+            var area=SystemParameters.WorkArea;
+            window.Width=Math.Min(area.Width-10,Math.Max(240,label.Length*8+65));
+            window.Left=area.Left+(area.Width-window.Width)/2;
+            window.Top=area.Bottom-76;
+            window.Show();
+            dismiss.Start();
+        }
+        internal void Hide() {dismiss.Stop();timer.Stop(); window.Hide(); source=null;}
+    }
+
+    internal sealed class App : Application {
+        const string Title="Голосовая диктовка K.";
+        readonly Forms.NotifyIcon tray=new Forms.NotifyIcon();
+        readonly Indicator indicator=new Indicator();
+        Settings settings;
+        Shortcut shortcut;
+        Panel panel;
+        Task<Speech> loading;
+        Microphone mic;
+        bool busy, exiting;
+        IntPtr target, focus, settingsWindow;
+        Task<Shortcut.Field> field;
+        Drawing.Icon normal, recording;
+        [STAThread] static void Main(string[] args) {
+            Updates.AfterRestart(args);
+            bool owner;
+            using(var mutex=new Mutex(true,@"Local\KorovaiDictation.Desktop.1",out owner))
+            using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\KorovaiDictation.Show.1")) {
+                if(!owner) {show.Set(); return;}
+                try {
+                    var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+                    app.Startup+=(s,e)=>app.Start();
+                    var listener=ThreadPool.RegisterWaitForSingleObject(show,(o,t)=>app.Dispatcher.BeginInvoke(
+                        (Action)(()=>{if(app.panel!=null)app.panel.Show();})),null,Timeout.Infinite,false);
+                    try {app.Run();} finally {listener.Unregister(null);app.tray.Dispose();}
+                } catch(Exception ex) {
+                    MessageBox.Show("Не удалось запустить приложение. "+ex.GetBaseException().Message,Title,MessageBoxButton.OK,MessageBoxImage.Error);
+                }
+            }
+        }
+        void Start() {
+            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.SystemDefault;
+            string warning=null;
+            try { settings=Settings.Load(); settings.GetKey(); }
+            catch {settings=new Settings();warning="Не удалось прочитать настройки. AI отключён.";}
+            bool first=!File.Exists(Settings.FileName);
+            settings.AutoStart=StartupEntry.Enabled;
+            panel=new Panel(settings);
+            settingsWindow=new WindowInteropHelper(panel.Window).EnsureHandle();
+            shortcut=new Shortcut(HwndSource.FromHwnd(settingsWindow),Toggle);
+            if(!shortcut.Bind(settings.Mods,settings.Key))
+                warning="Сочетание занято. Выберите другое.";
+            panel.Apply=Apply;
+            normal=Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
+            recording=new Drawing.Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("record.ico"));
+            tray.Icon=normal;
+            tray.ContextMenuStrip=new Forms.ContextMenuStrip();
+            tray.ContextMenuStrip.Items.Add("Настройки",null,(s,e)=>panel.Show());
+            updateItem=tray.ContextMenuStrip.Items.Add("Проверить обновления",null,(s,e)=>CheckUpdate(true));
+            panel.Get<Button>("CheckUpdate").Click+=(s,e)=>CheckUpdate(true);
+            tray.BalloonTipClicked+=(s,e)=>{if(available!=null)CheckUpdate(true);};
+            tray.ContextMenuStrip.Items.Add("Выход",null,(s,e)=>Quit());
+            tray.MouseClick+=(s,e)=>{ if(e.Button==Forms.MouseButtons.Left)panel.Show(); };
+            tray.Text=Title+"   "+Shortcut.Label(settings.Mods,settings.Key);
+            tray.Visible=true;
+            if(first || warning!=null) panel.Show();
+            if(warning!=null) panel.Status(warning);
+            LoadSpeech();
+            updateTimer.Tick+=(s,e)=>CheckUpdate(false);
+            updateTimer.Start();
+            CheckUpdate(false);
+        }
+        readonly DispatcherTimer updateTimer=new DispatcherTimer {Interval=TimeSpan.FromDays(1)};
+        Forms.ToolStripItem updateItem;
+        Updates available;
+        bool checking,manual,updateNotice;
+        void UpdateLabel(string label) {
+            panel.Get<Button>("CheckUpdate").Content=label;
+            updateItem.Text=label;
+        }
+        async void CheckUpdate(bool requested) {
+            if(exiting || (!requested && !settings.AutoUpdate))return;
+            if(checking) {if(requested)manual=true;return;}
+            checking=true; manual=requested;
+            UpdateLabel("Проверяю…");
+            try {
+                if(available==null || !requested)available=await Updates.Check();
+                if(exiting || (!manual && !settings.AutoUpdate))return;
+                if(available==null) {
+                    if(manual)UpdateMessage("У вас актуальная версия "+Updates.Current+".");
+                    return;
+                }
+                if(!manual) {
+                    updateNotice=true;
+                    if(!busy)Announce();
+                    return;
+                }
+                if(busy){UpdateMessage("Сначала завершите диктовку.");return;}
+                if(panel.Modified()){UpdateMessage("Сохраните настройки кнопкой «Готово» перед обновлением.");return;}
+                if(!panel.Confirm(available) || exiting)return;
+                UpdateLabel("Скачиваю обновление…");
+                byte[] package=await available.Download();
+                if(exiting)return;
+                if(busy || panel.Modified()) {
+                    UpdateMessage("Завершите диктовку и сохраните настройки, затем нажмите «Обновить» ещё раз.");
+                    return;
+                }
+                available.Install(package);
+                Quit();
+            } catch(InvalidDataException) {
+                if(manual)UpdateMessage("Обновление не прошло проверку подлинности.");
+            } catch(Exception) {
+                if(manual)UpdateMessage("Не удалось обновить программу. Проверьте интернет и доступ к папке.");
+            } finally {
+                checking=false;
+                if(!exiting)UpdateLabel(available==null?"Проверить обновления":"Обновить до "+available.version);
+            }
+        }
+        void UpdateMessage(string text) {
+            if(exiting)return;
+            if(panel.Window.IsVisible)panel.Status(text);
+            else Notify(text);
+        }
+        void Announce() {
+            if(!exiting && settings.AutoUpdate && updateNotice && available!=null) {
+                updateNotice=false;
+                Notify("Доступна версия "+available.version+". Нажмите, чтобы посмотреть изменения.");
+            }
+        }
+        async void LoadSpeech() {
+            loading=Task.Run(()=>new Speech(Path.Combine(Settings.Home,"runtime")));
+            try {await loading;}
+            catch { if(!exiting) {panel.Show();panel.Status("Ошибка загрузки TinyASR. Перезапустите приложение.");} }
+        }
+        string Apply(Settings next) {
+            if(busy) return "Сначала завершите диктовку.";
+            if(!shortcut.Bind(next.Mods,next.Key)) return "Сочетание занято. Выберите другое.";
+            bool changed=next.AutoStart!=settings.AutoStart;
+            try {
+                if(changed) StartupEntry.Enabled=next.AutoStart;
+                next.Save();
+            } catch {
+                shortcut.Bind(settings.Mods,settings.Key);
+                if(changed) StartupEntry.Enabled=settings.AutoStart;
+                return "Настройки не сохранены. Проверьте доступ к автозапуску.";
+            }
+            bool enabled=next.AutoUpdate && !settings.AutoUpdate;
+            settings=next;
+            if(enabled)CheckUpdate(false);
+            tray.Text=Title+"   "+Shortcut.Label(next.Mods,next.Key);
+            return null;
+        }
+        void Notify(string message) {
+            if(!exiting) tray.ShowBalloonTip(3500,Title,message,Forms.ToolTipIcon.Info);
+        }
+        async void Toggle() {
+            if(exiting) return;
+            if(mic!=null) {
+                target=Shortcut.GetForegroundWindow(); focus=Shortcut.Focus();
+                field=settings.Paste && target!=settingsWindow ? Task.Run((Func<Shortcut.Field>)Shortcut.Field.Snapshot) : null;
+                mic.Stop.Set(); mic=null;
+                tray.Icon=normal; indicator.Wait("Распознаю…"); return;
+            }
+            if(busy) return;
+            if(loading==null || loading.IsFaulted) {Notify("Модель недоступна. Перезапустите приложение.");return;}
+            busy=true;
+            var capture=mic=new Microphone();
+            tray.Icon=recording; indicator.Start(capture);
+            string resultHint=null;
+            try {
+                var engineTask=loading;
+                string raw=await Task.Run(()=>{
+                    // Queue the start of speech in memory if this is a cold launch.
+                    var first=new System.Collections.Generic.List<float[]>();
+                    Speech engine=null;
+                    try {
+                        capture.Record((pcm,n)=>{
+                            if(engine==null && !engineTask.IsCompleted && first.Count<80) {
+                                var copy=new float[n]; Array.Copy(pcm,copy,n); first.Add(copy);return;
+                            }
+                            if(engine==null) {
+                                engine=engineTask.GetAwaiter().GetResult(); engine.Begin(settings.Language);
+                                foreach(var part in first) engine.Feed(part,part.Length);
+                                first.Clear();
+                            }
+                            engine.Feed(pcm,n);
+                        });
+                        if(engine==null) {
+                            if(first.Count==0)return "";
+                            engine=engineTask.GetAwaiter().GetResult();engine.Begin(settings.Language);
+                            foreach(var part in first) engine.Feed(part,part.Length);
+                        }
+                        return engine.End();
+                    } finally {if(engine!=null)engine.Cancel();}
+                });
+                if(exiting) return;
+                if(raw.Length==0) {resultHint="Речь не распознана. Повторите фразу.";return;}
+                string text=raw;
+                bool failed=false;
+                if(settings.Smart) {
+                    indicator.Wait("Редактирую…");
+                    try { text=await settings.Clean(raw); }
+                    catch {failed=true;}
+                }
+                if(exiting) return;
+                indicator.Hide();
+                bool inSettings=target==settingsWindow;
+                string message=await Shortcut.Insert(text,settings.Paste && !inSettings,target,focus,field);
+                if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
+                if(failed) message="ИИ недоступен. Текст без правок. "+message;
+                if(message!=null) resultHint=message;
+            } catch(InvalidOperationException ex) {resultHint="Не удалось записать звук.";Notify(ex.Message);}
+              catch { resultHint="Диктовка не завершена. Проверьте микрофон и буфер обмена."; }
+            finally {
+                mic=null;field=null;capture.Stop.Dispose();
+                if(!exiting) {
+                    tray.Icon=normal;
+                    if(resultHint==null) indicator.Hide();
+                    else indicator.Message(resultHint);
+                }
+                busy=false;
+                Announce();
+            }
+        }
+        void Quit() {
+            exiting=true;
+            if(mic!=null)mic.Stop.Set();
+            shortcut.Dispose(); tray.Visible=false;
+            Shutdown();
+        }
+    }
+}

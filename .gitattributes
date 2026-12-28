@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.gz binary
+*.ico binary
+*.icns binary
+*.png binary
+*.sh text eol=lf
+vendor/** -text
+*.ps1 text eol=crlf
+*.cer binary
