@@ -23,10 +23,9 @@ namespace Korovai {
     internal sealed class Indicator {
         readonly Window window;
         readonly TextBlock caption;
-        readonly System.Windows.Shapes.Ellipse dot;
-        double intensity;
-        const double QuietOpacity=.46;
-        readonly DispatcherTimer timer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(80) };
+        readonly System.Windows.Shapes.Rectangle[] bars=new System.Windows.Shapes.Rectangle[Microphone.Bands];
+        readonly StackPanel meter=new StackPanel{Width=35,Height=24,Orientation=Orientation.Horizontal};
+        readonly DispatcherTimer timer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(30) };
         readonly Stopwatch elapsed = new Stopwatch();
         readonly DispatcherTimer dismiss=new DispatcherTimer {Interval=TimeSpan.FromSeconds(2.4)};
         Microphone source;
@@ -35,10 +34,14 @@ namespace Korovai {
             caption=new TextBlock{Foreground=Brushes.FloralWhite, VerticalAlignment=VerticalAlignment.Center,
                 FontSize=14,FontWeight=FontWeights.SemiBold,Margin=new Thickness(10,0,0,0)};
             caption.Typography.NumeralAlignment=FontNumeralAlignment.Tabular;
-            dot=new System.Windows.Shapes.Ellipse {Width=10,Height=10,Opacity=QuietOpacity,
-                Fill=new SolidColorBrush(Color.FromRgb(231,59,44)),VerticalAlignment=VerticalAlignment.Center};
+            var red=new SolidColorBrush(Color.FromRgb(238,72,56));
+            for(int i=0;i<bars.Length;i++){
+                bars[i]=new System.Windows.Shapes.Rectangle{Width=3,Height=4,RadiusX=1.5,RadiusY=1.5,
+                    Margin=new Thickness(1,0,1,0),Fill=red,VerticalAlignment=VerticalAlignment.Center};
+                meter.Children.Add(bars[i]);
+            }
             var content=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
-            content.Children.Add(dot); content.Children.Add(caption);
+            content.Children.Add(meter); content.Children.Add(caption);
             window=new Window{WindowStyle=WindowStyle.None, ResizeMode=ResizeMode.NoResize, AllowsTransparency=true,
                 Background=Brushes.Transparent,Topmost=true,ShowInTaskbar=false,ShowActivated=false,Focusable=false,
                 IsHitTestVisible=false,Width=216,Height=44,
@@ -52,9 +55,11 @@ namespace Korovai {
         internal void Refresh() {
             if(source==null)return;
             caption.Text="Запись   "+elapsed.Elapsed.ToString(@"mm\:ss");
-            double target=Math.Min(1,Math.Max(0,(source.Level-350)/7500.0));
-            intensity+=(target-intensity)*(target>intensity ? .55 : .22);
-            dot.Opacity=QuietOpacity+(1-QuietOpacity)*intensity;
+            for(int i=0;i<bars.Length;i++) {
+                var bar=bars[i];
+                double target=4+19*source.Level(i);
+                bar.Height+=(target-bar.Height)*(target>bar.Height ? .82 : .42);
+            }
         }
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int n);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int n,int value);
@@ -64,14 +69,14 @@ namespace Korovai {
             var rect=SystemParameters.WorkArea;
             window.Left=rect.Left+(rect.Width-window.Width)/2;
             window.Top=rect.Bottom-76;
-            intensity=0;
-            dot.Opacity=QuietOpacity;
+            foreach(var bar in bars)bar.Height=4;
+            meter.Visibility=Visibility.Visible;
             caption.Width=96;
             source=mic; elapsed.Restart(); caption.Text="Запись   00:00"; window.Show(); timer.Start();
         }
         internal void Wait(string label) {
             timer.Stop(); source=null;
-            dot.Opacity=QuietOpacity;
+            meter.Visibility=Visibility.Collapsed;
             caption.Width=double.NaN;
             caption.Text=label;
         }
@@ -93,6 +98,20 @@ namespace Korovai {
         readonly Forms.NotifyIcon tray=new Forms.NotifyIcon();
         readonly Indicator indicator=new Indicator();
         readonly PlaybackMute sound=new PlaybackMute();
+        readonly System.Media.SoundPlayer startTone=Tone("start.wav"), stopTone=Tone("stop.wav");
+        static System.Media.SoundPlayer Tone(string name) {
+            var player=new System.Media.SoundPlayer(Assembly.GetExecutingAssembly().GetManifestResourceStream(name));
+            player.Load();
+            return player;
+        }
+        static void Play(System.Media.SoundPlayer tone) {
+            try {tone.Play();} catch(Exception) { /* No playback device. Dictation stays available. */ }
+        }
+        async void StartCue(Microphone capture) {
+            Play(startTone);
+            await Task.Delay(110);
+            if(!exiting && mic==capture)sound.Begin();
+        }
         Settings settings;
         Shortcut shortcut;
         Panel panel;
@@ -144,7 +163,7 @@ namespace Korovai {
             tray.MouseClick+=(s,e)=>{ if(e.Button==Forms.MouseButtons.Left)panel.Show(); };
             tray.Text=Title+"   "+Shortcut.Label(settings.Mods,settings.Key);
             tray.Visible=true;
-            if(first || warning!=null) panel.Show();
+            if((first && !settings.AutoStart) || warning!=null) panel.Show();
             if(warning!=null) panel.Status(warning);
             LoadSpeech();
             updateTimer.Tick+=(s,e)=>CheckUpdate(false);
@@ -240,6 +259,7 @@ namespace Korovai {
                 target=Shortcut.GetForegroundWindow(); focus=Shortcut.Focus();
                 field=settings.Paste && target!=settingsWindow ? Task.Run((Func<Shortcut.Field>)Shortcut.Field.Snapshot) : null;
                 mic.Stop.Set(); mic=null; sound.Dispose();
+                Play(stopTone);
                 tray.Icon=normal; indicator.Wait("Распознаю…"); return;
             }
             if(busy) return;
@@ -249,7 +269,7 @@ namespace Korovai {
             tray.Icon=recording; indicator.Start(capture);
             string resultHint=null;
             try {
-                sound.Begin();
+                StartCue(capture);
                 var engineTask=loading;
                 string raw=await Task.Run(()=>{
                     // Queue the start of speech in memory if this is a cold launch.

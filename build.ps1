@@ -23,6 +23,7 @@ $flags = @('/nologo','/codepage:65001','/platform:x64','/optimize+','/debug-','/
 foreach($r in $refs) { $flags += "/reference:$fx\$r" }
 $flags += '/resource:licenses\Rust-MIT.txt,Rust-MIT.txt'
 $flags += '/resource:update.cer,update.cer'
+$flags += '/resource:sounds\start.wav,start.wav','/resource:sounds\stop.wav,stop.wav'
 $flags += 'src\*.cs'
 $exe = '.build\KorovaiDictation.exe'
 & "$fx\csc.exe" /target:winexe "/out:$exe" @flags

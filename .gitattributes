@@ -7,3 +7,4 @@
 vendor/** -text
 *.ps1 text eol=crlf
 *.cer binary
+*.wav binary

@@ -7,6 +7,7 @@
 #include "tinyasr.h"
 #include <stdatomic.h>
 #include <string.h>
+#include <math.h>
 #import "Updates.h"
 #import "Playback.h"
 
@@ -15,6 +16,28 @@ static tinyasr_session *session;
 static dispatch_queue_t worker;
 static NSMutableArray *words;
 static atomic_bool taking;
+static atomic_uint meterLevels;
+static void updateMeter(const int16_t *samples,UInt32 size) {
+    static const double alpha[]={.057,.111,.210,.376,.610,.848};
+    double filter[6]={0},energy[7]={0};
+    for(UInt32 i=0;i<size;i++) {
+        double prior=0,sample=samples[i]/32768.0;
+        for(int j=0;j<6;j++) {
+            filter[j]+=alpha[j]*(sample-filter[j]);
+            double delta=filter[j]-prior;
+            energy[j]+=delta*delta;
+            prior=filter[j];
+        }
+        energy[6]+=(sample-prior)*(sample-prior);
+    }
+    unsigned levels=0;
+    for(unsigned j=0;j<7;j++){
+        double rms=sqrt(energy[j]/size);
+        unsigned height=(unsigned)round(7*fmin(1,log10(1+fmax(0,rms-.0006)*700)/1.55));
+        levels|=height<<(3*j);
+    }
+    atomic_store(&meterLevels,levels);
+}
 static NSString *const title=@"k.voice · Голосовая диктовка";
 static const char service[]="rf.korovai.dictation";
 static NSString *const pasteType=@"public.utf8-plain-text";
@@ -43,6 +66,7 @@ static void input(void *ctx,AudioQueueRef q,AudioQueueBufferRef b,const AudioTim
     @autoreleasepool {
         UInt32 n=b->mAudioDataByteSize/2;
         if(n && n<=1024) {
+            updateMeter(b->mAudioData,n);
             NSData *chunk=[NSData dataWithBytes:b->mAudioData length:n*2];
             dispatch_async(worker, ^{
                 @autoreleasepool {
@@ -115,6 +139,9 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     NSString *secret;
     AudioQueueRef audio;
     PlaybackMute playback;
+    NSSound *startTone,*stopTone;
+    NSUInteger cueGeneration;
+    NSTimer *meterTimer;
     EventHotKeyRef binding;
     BOOL busy,ready;
     NSButton *automatic,*updateButton;
@@ -285,6 +312,9 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     secret=[cfg[@"hasKey"] boolValue]?fetchKey(cfg[@"url"]):@"";
     tray=[[NSStatusBar systemStatusBar] statusItemWithLength:-1];
     NSString *iconFile=[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"AppIcon.icns"];
+    NSString *resources=[[NSBundle mainBundle] resourcePath];
+    startTone=[[NSSound alloc] initWithContentsOfFile:[resources stringByAppendingPathComponent:@"start.wav"] byReference:NO];
+    stopTone=[[NSSound alloc] initWithContentsOfFile:[resources stringByAppendingPathComponent:@"stop.wav"] byReference:NO];
     trayIcon=[[NSImage alloc] initWithContentsOfFile:iconFile];
     [trayIcon setSize:NSMakeSize(18,18)];
     [tray.button setImage:trayIcon];
@@ -458,8 +488,11 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     if(audio) {
         target=[window isKeyWindow]?0:[self activePID];
         atomic_store(&taking,0);
+        cueGeneration++;
+        [meterTimer invalidate];meterTimer=nil;
         AudioQueueStop(audio,YES); AudioQueueDispose(audio,YES);audio=NULL;
         restoreOutput(&playback);
+        [startTone stop];[stopTone play];
         [tray.button setTitle:@"…"];
         dispatch_async(worker,^{
             readEvents(tinyasr_session_finish(session));
@@ -476,6 +509,17 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         }];
     }
 }
+- (void)renderMeter:(id)sender {
+    if(!atomic_load(&taking))return;
+    unsigned levels=atomic_load(&meterLevels);
+    char bars[22]={0};
+    for(int i=0;i<7;i++) {
+        bars[i*3]=(char)0xe2;
+        bars[i*3+1]=(char)0x96;
+        bars[i*3+2]=(char)(0x81+((levels>>(i*3))&7));
+    }
+    [tray.button setTitle:[[NSString stringWithUTF8String:bars] stringByAppendingString:@"  Запись"]];
+}
 - (void)beginRecording {
     AudioStreamBasicDescription fmt={16000,0x6c70636d,12,2,1,2,1,16,0};
     char error[512]={0};
@@ -487,7 +531,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         ok=!AudioQueueAllocateBuffer(audio,2048,&b) && !AudioQueueEnqueueBuffer(audio,b,0,NULL);
     }
     atomic_store(&taking,ok);
-    if(ok)silenceOutput(&playback);
+    atomic_store(&meterLevels,0);
     if(!ok || AudioQueueStart(audio,NULL)) {
         restoreOutput(&playback);
         atomic_store(&taking,0);
@@ -495,7 +539,15 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         audio=NULL;
         dispatch_sync(worker,^{tinyasr_session_free(session);session=NULL;words=nil;});
         [self warn:@"Не удалось запустить микрофон. Проверьте устройство ввода."];
-    } else { [tray.button setImage:nil]; [tray.button setTitle:@"● Запись"]; }
+    } else {
+        [tray.button setImage:nil];[self renderMeter:nil];
+        meterTimer=[NSTimer scheduledTimerWithTimeInterval:.05 target:self selector:@selector(renderMeter:) userInfo:nil repeats:YES];
+        [stopTone stop];[startTone play];
+        NSUInteger current=++cueGeneration;
+        dispatch_after(dispatch_time(0,110000000),dispatch_get_main_queue(),^{
+            if(self->cueGeneration==current && self->audio && atomic_load(&taking))silenceOutput(&self->playback);
+        });
+    }
     busy=NO;
 }
 - (void)publish:(NSString *)text failed:(BOOL)failed {

@@ -76,17 +76,27 @@ namespace Korovai {
 
             var indicator=new Indicator();
             var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
-            var dot=(System.Windows.Shapes.Ellipse)typeof(Indicator).GetField("dot",flags).GetValue(indicator);
+            var bars=(System.Windows.Shapes.Rectangle[])typeof(Indicator).GetField("bars",flags).GetValue(indicator);
+            var meter=(StackPanel)typeof(Indicator).GetField("meter",flags).GetValue(indicator);
             var caption=(TextBlock)typeof(Indicator).GetField("caption",flags).GetValue(indicator);
             var mic=new Microphone();
             typeof(Indicator).GetField("source",flags).SetValue(indicator,mic);
             indicator.Refresh();
-            double quiet=dot.Opacity;
-            mic.Level=30000;indicator.Refresh();
-            double loud=dot.Opacity;
-            mic.Level=0;indicator.Refresh();
-            Check(dot.Width==10 && dot.Height==10 && caption.Typography.NumeralAlignment==FontNumeralAlignment.Tabular &&
-                loud>dot.Opacity && dot.Opacity>quiet && quiet>0,"stationary dot, smooth voice response and fixed-width timer digits");
+            Check(bars.Length==7 && bars.All(b=>b.Height==4),"quiet microphone keeps seven short bars");
+            var samples=Enumerable.Range(0,1024).Select(i=>(float)(.025*Math.Sin(2*Math.PI*360*i/16000))).ToArray();
+            mic.Measure(samples,samples.Length);indicator.Refresh();
+            var highest=bars.Max(b=>b.Height);
+            Check(highest>10 && bars.Min(b=>b.Height)<highest && meter.Width==35 &&
+                caption.Typography.NumeralAlignment==FontNumeralAlignment.Tabular,"responsive frequency bands with fixed layout");
+            mic.Measure(new float[1024],1024);mic.Measure(new float[1024],1024);
+            for(int i=0;i<6;i++)indicator.Refresh();
+            Check(bars.All(b=>b.Height<5),"meter returns to rest in 180 ms");
+            foreach(string tone in new[]{"start.wav","stop.wav"}){
+                using(var stream=typeof(App).Assembly.GetManifestResourceStream(tone))
+                using(var player=new System.Media.SoundPlayer(stream)){
+                    player.Load();Check(player.IsLoadCompleted && stream.Length>44,"embedded cue "+tone);
+                }
+            }
             indicator.Hide();
             mic.Stop.Dispose();
         }

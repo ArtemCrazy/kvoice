@@ -153,7 +153,31 @@ namespace Korovai {
         static Format InputFormat() {
             return new Format {tag=1, channels=1, rate=16000, bytesPerSecond=32000, align=2, bits=16};
         }
-        internal volatile int Level;
+        // Seven bands at 16 kHz. Only the latest levels are shared with the UI.
+        internal const int Bands=7;
+        readonly double[] filters=new double[Bands-1], energy=new double[Bands];
+        readonly int[] levels=new int[Bands];
+        static readonly double[] alpha={.057,.111,.210,.376,.610,.848};
+        internal double Level(int band) {return Volatile.Read(ref levels[band])/1000.0;}
+        internal void Measure(float[] pcm,int count) {
+            Array.Clear(energy,0,Bands);
+            for(int i=0;i<count;i++) {
+                double prior=0;
+                for(int j=0;j<filters.Length;j++) {
+                    filters[j]+=alpha[j]*(pcm[i]-filters[j]);
+                    double delta=filters[j]-prior;
+                    energy[j]+=delta*delta;
+                    prior=filters[j];
+                }
+                double high=pcm[i]-prior;
+                energy[Bands-1]+=high*high;
+            }
+            for(int j=0;j<Bands;j++) {
+                double rms=Math.Sqrt(energy[j]/Math.Max(1,count));
+                double value=Math.Log10(1+Math.Max(0,rms-.0006)*700)/1.55;
+                Volatile.Write(ref levels[j],(int)(1000*Math.Min(1,value)));
+            }
+        }
         internal readonly ManualResetEvent Stop = new ManualResetEvent(false);
         static void Check(int result) {
             if (result != 0) throw new InvalidOperationException("Микрофон недоступен. Проверьте устройство и доступ к нему в параметрах Windows.");
@@ -189,12 +213,8 @@ namespace Korovai {
                             int count = (int)info.used/2;
                             if (count>0) {
                                 Marshal.Copy(info.data, raw, 0, count);
-                                int peak=0;
-                                for (int i=0;i<count;i++) {
-                                    pcm[i]=raw[i]/32768f;
-                                    peak=Math.Max(peak,Math.Abs((int)raw[i]));
-                                }
-                                Level=peak;
+                                for (int i=0;i<count;i++)pcm[i]=raw[i]/32768f;
+                                Measure(pcm,count);
                                 feed(pcm,count);
                             }
                             index=(index+1)%buffers.Count;
