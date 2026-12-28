@@ -45,6 +45,7 @@ namespace Korovai {
             Link("StudioLink","https://crazy.studio/");
             Link("AuthorLink","https://xn--80adwbuan.xn--p1ai/");
             Link("TelegramLink","https://t.me/artemkorovai");
+            Link("MaxLink","https://max.ru/channel_korovai");
             Link("GithubLink","https://github.com/ArtemCrazy/kvoice");
             var modList=Get<ComboBox>("Modifier");
             var keyList=Get<ComboBox>("Key");
@@ -199,8 +200,11 @@ namespace Korovai {
             Status();
         }
         internal void Status(string error=null) {
-            Get<TextBlock>("Status").Text=error ?? (Get<CheckBox>("Smart").IsChecked==true ? "ИИ  ·  По клавишам стилей" : "TinyASR  ·  Работает локально");
-            Get<Ellipse>("Dot").Fill=error!=null ? accent : ink;
+            var message=error ?? (Get<CheckBox>("Smart").IsChecked==true ? "ИИ  ·  По клавишам стилей" : "");
+            Get<TextBlock>("Status").Text=message;
+            var dot=Get<Ellipse>("Dot");
+            dot.Visibility=message.Length==0 ? Visibility.Collapsed : Visibility.Visible;
+            dot.Fill=error!=null ? accent : ink;
         }
         internal void Tab(bool ai,bool about=false) {
             if((ai || about) && preview!=null && TryMic!=null)TryMic();

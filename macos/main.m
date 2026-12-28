@@ -178,7 +178,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 @implementation Dictation
 - (void)note:(NSString *)message {
     [status setStringValue:message];
-    [tray.button setToolTip:message];
+    [tray.button setToolTip:message.length ? message : @"k.voice"];
 }
 - (void)warn:(NSString *)message {
     [self note:message];
@@ -331,7 +331,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [self requestText:@"добрый день подскажите пожалуйста когда вам удобно созвониться"
         base:base modelName:name token:[password stringValue] instruction:instruction done:^(NSString *result){
         self->testing=NO;[self enable:nil];
-        [self note:@"TinyASR  ·  Локально"];
+        [self note:@""];
         if(![self->window isVisible] || ![self->smart state] ||
             ![[self->endpoint stringValue] isEqualToString:base] || ![[self->model stringValue] isEqualToString:name] ||
             [self->style indexOfSelectedItem]!=index || ![self->drafts[index] isEqualToString:instruction])return;
@@ -358,7 +358,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     cfg=@{@"mod":@(m),@"key":@(k),@"styleKeys":[styleKeys copy],@"lang":@([language indexOfSelectedItem]),@"paste":@([paste state]),@"noUpdates":@(![automatic state]),
           @"ai":@([smart state]),@"style":@([style indexOfSelectedItem]),@"prompts":[drafts copy],@"provider":@(p),@"url":url,@"model":[model stringValue],@"hasKey":@([value length]>0)};
     [[NSUserDefaults standardUserDefaults] setObject:cfg forKey:@"preferences"];
-    [self note:[smart state]?@"ИИ  ·  По клавишам стилей":@"TinyASR  ·  Локально"];
+    [self note:[smart state]?@"ИИ  ·  По клавишам стилей":@""];
     [window orderOut:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)notification {restoreOutput(&playback);}
@@ -423,12 +423,14 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     advanced=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];
     [v addSubview:basic];[v addSubview:advanced];
     about=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];[v addSubview:about];
-    label(about,@"Артём Коровай",NSMakeRect(4,228,400,32),22);
-    label(about,@"k.voice — бесплатная диктовка с открытым кодом.",NSMakeRect(4,197,410,28),14);
-    button(about,@"Crazy Studio  ↗",NSMakeRect(0,146,416,36),self,@selector(openStudio:));
-    button(about,@"коровай.рф  ↗",NSMakeRect(0,103,416,36),self,@selector(openAuthor:));
-    button(about,@"Подписаться в Telegram  ↗",NSMakeRect(0,60,416,36),self,@selector(openChannel:));
-    button(about,@"Исходный код на GitHub  ↗",NSMakeRect(0,17,416,36),self,@selector(openSource:));
+    label(about,@"Артём Коровай",NSMakeRect(4,236,400,30),20);
+    button(about,@"Crazy Studio  ↗",NSMakeRect(0,194,416,34),self,@selector(openStudio:));
+    label(about,@"Разработка сайтов и интернет-магазинов",NSMakeRect(6,171,404,22),13);
+    button(about,@"Коровай.рф  ↗",NSMakeRect(0,129,416,34),self,@selector(openAuthor:));
+    label(about,@"Разбор новостей об ИИ",NSMakeRect(6,106,404,22),13);
+    button(about,@"Подписаться в Telegram  ↗",NSMakeRect(0,55,202,36),self,@selector(openChannel:));
+    button(about,@"Подписаться в MAX  ↗",NSMakeRect(214,55,202,36),self,@selector(openMax:));
+    button(about,@"Исходный код на GitHub  ↗",NSMakeRect(0,12,416,36),self,@selector(openSource:));
     label(basic,@"Диктовка без ИИ",NSMakeRect(0,234,192,26),17);
     tryMic=button(basic,@"Проверить микрофон",NSMakeRect(189,231,227,34),self,@selector(preview:));
     modifier=popup(basic,@[@"⌃ Control + ⌥ Option",@"⌃ Control + ⌘ Command",@"⌥ Option + ⌘ Command",@"⇧ Shift + ⌘ Command",@"⌃ Control + ⇧ Shift + ⌘ Command"],NSMakeRect(0,198,270,32));
@@ -485,7 +487,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
             self->ready=models!=NULL;
             if(!self->ready)[self warn:@"Не удалось загрузить TinyASR."];
             else if(!bound)[self note:@"Сочетание занято. Выберите другое."];
-            else [self note:[self->cfg[@"ai"] boolValue]?@"ИИ  ·  По клавишам стилей":@"TinyASR  ·  Локально"];
+            else [self note:[self->cfg[@"ai"] boolValue]?@"ИИ  ·  По клавишам стилей":@""];
         });
     });
 }
@@ -570,6 +572,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 - (void)openStudio:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://crazy.studio/"]];}
 - (void)openAuthor:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://xn--80adwbuan.xn--p1ai/"]];}
 - (void)openChannel:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://t.me/artemkorovai"]];}
+- (void)openMax:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://max.ru/channel_korovai"]];}
 - (void)openSource:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://github.com/ArtemCrazy/kvoice"]];}
 - (void)windowWillClose:(NSNotification *)event {[self endPreview];}
 - (void)endPreview {

@@ -176,6 +176,20 @@ namespace Korovai {
                 }
                 panel.Tab(false,true);
                 Check(panel.Get<StackPanel>("About").IsVisible && !panel.Get<StackPanel>("Basic").IsVisible,"about page");
+                panel.Window.UpdateLayout();
+                var telegram=panel.Get<Button>("TelegramLink");
+                var max=panel.Get<Button>("MaxLink");
+                var left=telegram.TranslatePoint(new System.Windows.Point(),panel.Window);
+                var right=max.TranslatePoint(new System.Windows.Point(),panel.Window);
+                Check(telegram.IsVisible && max.IsVisible && left.Y==right.Y && left.X+telegram.ActualWidth<right.X
+                    && Math.Abs(telegram.ActualWidth-max.ActualWidth)<=1,"subscription links in one row");
+                panel.Get<CheckBox>("Smart").IsChecked=false;
+                panel.Status();
+                var dot=panel.Get<System.Windows.Shapes.Ellipse>("Dot");
+                Check(!dot.IsVisible && panel.Get<TextBlock>("Status").Text=="","quiet footer");
+                panel.Status("Ошибка");
+                Check(dot.IsVisible && panel.Get<TextBlock>("Status").Text=="Ошибка","footer shows errors");
+                panel.Status();
                 panel.Tab(false);
                 int clicks=0;panel.TryMic=()=>clicks++;
                 panel.Get<Button>("TryMic").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
