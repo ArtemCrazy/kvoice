@@ -28,7 +28,8 @@ namespace Korovai {
             var url=new Uri(Root+path);
             using(var client=new HttpClient(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false})) {
                 client.Timeout=TimeSpan.FromSeconds(seconds);
-                client.MaxResponseContentBufferSize=limit;
+                // GitHub can return an HTML error page larger than the signed metadata.
+                client.MaxResponseContentBufferSize=Math.Max(limit,1024*1024);
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("KVoice");
                 for(int hop=0;hop<5 && Allowed(url);hop++) {
                     using(var response=await client.GetAsync(url).ConfigureAwait(false)) {

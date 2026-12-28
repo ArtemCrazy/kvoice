@@ -30,7 +30,7 @@ for arch in arm64 x86_64; do
 done
 exe="$bin/KorovaiDictation"
 xcrun lipo -create "$stage/arm64" "$stage/x86_64" -output "$exe"
-xcrun lipo -verify_arch arm64 x86_64 "$exe"
+xcrun lipo "$exe" -verify_arch arm64 x86_64
 codesign --force --sign - "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 "$exe" --check-model

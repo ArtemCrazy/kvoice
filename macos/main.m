@@ -306,7 +306,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     return [window isVisible] && ([modifier indexOfSelectedItem]!=[cfg[@"mod"] integerValue] ||
         [key indexOfSelectedItem]!=[cfg[@"key"] integerValue] || [language indexOfSelectedItem]!=[cfg[@"lang"] integerValue] ||
         [paste state]!=[cfg[@"paste"] integerValue] || [smart state]!=[cfg[@"ai"] integerValue] ||
-        ![automatic state]!=[cfg[@"noUpdates"] boolValue] || [style indexOfSelectedItem]!=[cfg[@"style"] integerValue] ||
+        (![automatic state])!=[cfg[@"noUpdates"] boolValue] || [style indexOfSelectedItem]!=[cfg[@"style"] integerValue] ||
         [provider indexOfSelectedItem]!=[cfg[@"provider"] integerValue] ||
         ![[endpoint stringValue] isEqualToString:cfg[@"url"]] || ![[model stringValue] isEqualToString:cfg[@"model"]] ||
         ![[password stringValue] isEqualToString:secret ?: @""]);

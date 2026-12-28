@@ -14,6 +14,7 @@ using Drawing = System.Drawing;
 
 [assembly: AssemblyTitle("Голосовая диктовка K.")]
 [assembly: AssemblyProduct("Голосовая диктовка K.")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyInformationalVersion("1.0.0")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
