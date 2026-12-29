@@ -115,13 +115,9 @@ namespace Korovai {
             return target!=IntPtr.Zero && focus!=IntPtr.Zero && target==foreground &&
                 focus==current && (flags & 0x1e)==0;
         }
-        static bool Ready(IntPtr target, IntPtr focus) {
-            var info=new GuiInfo{size=Marshal.SizeOf(typeof(GuiInfo))};
-            return GetGUIThreadInfo(0,ref info) && CanPaste(target,focus,GetForegroundWindow(),info.focus,info.flags);
-        }
         internal sealed class Field {
             internal int[] Id;
-            internal bool Blocked;
+            internal bool Blocked, Container;
             internal static Field Snapshot() {
                 try {
                     var field=AutomationElement.FocusedElement;
@@ -131,13 +127,73 @@ namespace Korovai {
                         type==ControlType.MenuItem || type==ControlType.CheckBox ||
                         type==ControlType.RadioButton || type==ControlType.Hyperlink ||
                         type==ControlType.TabItem;
-                    return new Field{Id=field.GetRuntimeId(),Blocked=blocked};
+                    return new Field{Id=field.GetRuntimeId(),Blocked=blocked,
+                        Container=type==ControlType.Window || type==ControlType.Pane};
                 } catch(Exception) {return null;}
             }
             internal static bool Changed(Field before,Field after) {
-                return after!=null && (after.Blocked || (before!=null && before.Id!=null &&
-                    after.Id!=null && !before.Id.SequenceEqual(after.Id)));
+                if(after!=null && after.Blocked)return true;
+                return before!=null && before.Id!=null &&
+                    (after==null || after.Id==null || !before.Id.SequenceEqual(after.Id));
             }
+            internal static Field Anchor(Field start,Field stop) {
+                // Only use the earlier editor if Windows reported its container at stop.
+                if(stop!=null && stop.Container && !stop.Blocked && start!=null &&
+                   !start.Container && !start.Blocked && start.Id!=null)return start;
+                return stop;
+            }
+            internal static bool CanRecover(IntPtr window,IntPtr focus,IntPtr stopWindow,IntPtr stopFocus,Task<Field> start) {
+                if(window==IntPtr.Zero || window!=stopWindow || focus==IntPtr.Zero || stopFocus!=IntPtr.Zero ||
+                    start==null || start.Status!=TaskStatus.RanToCompletion)return false;
+                var editor=start.Result;
+                return editor!=null && editor.Id!=null && !editor.Blocked && !editor.Container;
+            }
+        }
+        internal static Task<Field> Capture() {
+            return Task.Run((Func<Field>)Field.Snapshot);
+        }
+        internal static async Task<Field> CaptureStop(Task<Field> start) {
+            var stop=await Capture();
+            return Field.Anchor(start!=null && start.IsCompleted ? start.Result : null,stop);
+        }
+        internal const string OtherWindow="Окно сменилось. В нужном поле нажмите Ctrl + V";
+        internal const string OtherField="Текст скопирован. Нажмите Ctrl + V в нужном поле";
+        internal const string ClipboardChanged="Буфер обмена изменился. Вставка отменена.";
+        internal const string Held="Отпустите клавиши и нажмите Ctrl + V";
+        static string Obstacle(IntPtr target, IntPtr focus,uint seq) {
+            if(seq!=GetClipboardSequenceNumber())return ClipboardChanged;
+            if(target==IntPtr.Zero || target!=GetForegroundWindow())return OtherWindow;
+            if(Pressed())return Held;
+            var info=new GuiInfo{size=Marshal.SizeOf(typeof(GuiInfo))};
+            if(!GetGUIThreadInfo(0,ref info) || !CanPaste(target,focus,GetForegroundWindow(),info.focus,info.flags))
+                return OtherField;
+            return null;
+        }
+        // Alt release can temporarily focus a menu or a container instead of the editor.
+        // Retry only the checks. Never retarget the paste or send Ctrl+V twice.
+        internal static async Task<string> CheckTarget(Task<Field> original,Func<string> obstacle,Func<Task<Field>> snapshot) {
+            string reason=OtherField;
+            for(int i=0;i<5;i++) {
+                if(i>0)await Task.Delay(i*20);
+                reason=obstacle();
+                if(reason==OtherWindow || reason==ClipboardChanged)return reason;
+                if(reason!=null)continue;
+                if(original==null)return null;
+                if(!original.IsCompleted && await Task.WhenAny(original,Task.Delay(200))!=original)
+                    return OtherField;
+                var check=snapshot();
+                if(!check.IsCompleted && await Task.WhenAny(check,Task.Delay(200))!=check)return OtherField;
+                var before=original.Result;
+                var after=check.Result;
+                if(Field.Changed(before,after)) {
+                    if(before==null || before.Id==null)return OtherField;
+                    reason=OtherField;
+                    continue;
+                }
+                reason=obstacle();
+                if(reason==null || reason==OtherWindow || reason==ClipboardChanged)return reason;
+            }
+            return reason;
         }
         internal static async Task<string> Insert(string text, bool paste, IntPtr target, IntPtr focus, Task<Field> field) {
             Forms.Clipboard.SetDataObject(text,true,6,25);
@@ -147,21 +203,12 @@ namespace Korovai {
                 if (!Pressed()) break;
                 await Task.Delay(20);
             }
-            if (seq!=GetClipboardSequenceNumber()) return "Буфер обмена изменился. Вставка отменена.";
-            // Allow focus to settle after releasing Alt, without forcing a different window forward.
-            for(int i=0;i<6 && target==GetForegroundWindow() && !Ready(target,focus);i++)
-                await Task.Delay(20);
-            if (seq!=GetClipboardSequenceNumber()) return "Буфер обмена изменился. Вставка отменена.";
-            if(field!=null && field.IsCompleted && Ready(target,focus)) {
-                var check=Task.Run((Func<Field>)Field.Snapshot);
-                if(await Task.WhenAny(check,Task.Delay(65))==check && Field.Changed(field.Result,check.Result))
-                    return "Фокус изменился. Текст в буфере · Ctrl + V";
-            }
-            if(seq!=GetClipboardSequenceNumber()) return "Буфер обмена изменился. Вставка отменена.";
-            if (!Ready(target,focus) || Pressed())
-                return "Текст в буфере. Вставьте его с помощью Ctrl + V.";
+            var reason=await CheckTarget(field,()=>Obstacle(target,focus,seq),Capture);
+            if(reason!=null)return reason;
+            reason=Obstacle(target,focus,seq);
+            if(reason!=null)return reason;
             var keys = new[]{ new Input(17,false),new Input(86,false),new Input(86,true),new Input(17,true) };
-            if (SendInput(4,keys,40)!=4) return "Windows заблокировала вставку. Текст в буфере.";
+            if (SendInput(4,keys,40)!=4) return "Windows заблокировала вставку. Нажмите Ctrl + V";
             return null;
         }
         static bool Pressed() {

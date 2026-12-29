@@ -24,6 +24,47 @@ namespace Korovai {
             if(!ok) throw new Exception(what);
             Console.WriteLine("OK  "+what);
         }
+        static async Task PasteTests() {
+            var editor=new Shortcut.Field{Id=new[]{1,2}};
+            var other=new Shortcut.Field{Id=new[]{1,3}};
+            var pane=new Shortcut.Field{Id=new[]{1},Container=true};
+            var password=new Shortcut.Field{Id=new[]{1,2},Blocked=true};
+            var start=Task.FromResult(editor);
+            var window=(IntPtr)1;
+            var focus=(IntPtr)2;
+            Check(Shortcut.Field.CanRecover(window,focus,window,IntPtr.Zero,start) &&
+                !Shortcut.Field.CanRecover(window,focus,focus,IntPtr.Zero,start) &&
+                !Shortcut.Field.CanRecover(window,focus,window,focus,start) &&
+                !Shortcut.Field.CanRecover(window,focus,window,IntPtr.Zero,Task.FromResult(password)) &&
+                !Shortcut.Field.CanRecover(window,focus,window,IntPtr.Zero,Task.FromResult(pane)),
+                "missing native focus needs a known editor and the same window");
+            Check(Shortcut.Field.Anchor(editor,pane)==editor &&
+                Shortcut.Field.Anchor(editor,other)==other && Shortcut.Field.Anchor(editor,password)==password,
+                "transient container at stop keeps the original editor, actual field wins");
+            int reads=0;
+            Func<Task<Shortcut.Field>> same=()=>{reads++;return start;};
+            Check(await Shortcut.CheckTarget(start,()=>null,same)==null && reads==1,
+                "stable focus takes one check");
+            reads=0;
+            Check(await Shortcut.CheckTarget(start,()=>null,()=>Task.FromResult(++reads==1?pane:editor))==null && reads==2,
+                "editor returns after transient UI Automation mismatch");
+            int checks=0;
+            Check(await Shortcut.CheckTarget(start,()=>++checks<3?Shortcut.OtherField:null,same)==null,
+                "native focus recovers after Alt menu");
+            Check(await Shortcut.CheckTarget(start,()=>null,()=>Task.FromResult(other))==Shortcut.OtherField &&
+                  await Shortcut.CheckTarget(start,()=>null,()=>Task.FromResult(password))==Shortcut.OtherField,
+                "another field or password never receives text");
+            reads=0;
+            Check(await Shortcut.CheckTarget(start,()=>null,()=>Task.FromResult(++reads==1?other:null))==Shortcut.OtherField,
+                "missing accessibility data does not override a mismatch");
+            checks=0;
+            Check(await Shortcut.CheckTarget(start,()=>++checks==1?null:Shortcut.OtherWindow,same)==Shortcut.OtherWindow &&
+                await Shortcut.CheckTarget(start,()=>Shortcut.ClipboardChanged,same)==Shortcut.ClipboardChanged,
+                "switching window or replacing clipboard cancels paste");
+            var stalled=new TaskCompletionSource<Shortcut.Field>();
+            Check(await Shortcut.CheckTarget(start,()=>null,()=>stalled.Task)==Shortcut.OtherField,
+                "slow UI Automation cannot bypass field protection");
+        }
         static void LocalTests() {
             var words=new Lexicon(new[]{
                 new Replacement{From="мак",To="Mac"},new Replacement{From="мак бук",To="MacBook"},
@@ -217,6 +258,7 @@ namespace Korovai {
                 var old=new JavaScriptSerializer().Deserialize<Settings>("{\"Style\":1}");
                 Check(old.Instruction().Contains("«Вы»") && old.Prompt(0)==Settings.Templates[0],"legacy settings use defaults");
                 IntPtr a=(IntPtr)13,b=(IntPtr)14;
+                Task.Run((Func<Task>)PasteTests).GetAwaiter().GetResult();
                 Check(Shortcut.CanPaste(a,b,a,b,1) && !Shortcut.CanPaste(a,b,b,b,0) &&
                     !Shortcut.CanPaste(a,b,a,a,0) && !Shortcut.CanPaste(a,b,a,b,4) &&
                     !Shortcut.CanPaste(a,IntPtr.Zero,a,IntPtr.Zero,0),"paste target, missing focus and menu guard");

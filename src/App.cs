@@ -85,8 +85,9 @@ namespace Korovai {
             caption.Width=double.NaN;
             caption.Text=label;
         }
-        internal void Message(string label) {
+        internal void Message(string label,bool persistentHint=false) {
             dismiss.Stop();
+            dismiss.Interval=TimeSpan.FromSeconds(persistentHint?6:2.4);
             Wait(label);
             var area=SystemParameters.WorkArea;
             window.Width=Math.Min(area.Width-10,Math.Max(240,label.Length*8+65));
@@ -281,8 +282,14 @@ namespace Korovai {
             if(mic!=null) {
                 if(style==-2 && !testingMic){panel.Status("Завершите запись горячей клавишей.");return;}
                 shortcut.DisableEscape();
-                target=Shortcut.GetForegroundWindow(); focus=Shortcut.Focus();
-                field=!testingMic && settings.Paste && target!=settingsWindow ? Task.Run((Func<Shortcut.Field>)Shortcut.Field.Snapshot) : null;
+                var stopWindow=Shortcut.GetForegroundWindow();
+                var stopFocus=Shortcut.Focus();
+                // If Alt briefly cleared native focus, require the exact original editor to return.
+                if(!Shortcut.Field.CanRecover(target,focus,stopWindow,stopFocus,field)) {
+                    var startField=stopWindow==target && stopFocus==focus ? field : null;
+                    target=stopWindow; focus=stopFocus;
+                    field=!testingMic && settings.Paste && target!=settingsWindow ? Shortcut.CaptureStop(startField) : null;
+                }
                 mic.Stop.Set(); mic=null; sound.Dispose();
                 Play(stopTone);
                 tray.Icon=normal;
@@ -293,6 +300,10 @@ namespace Korovai {
             if(loading==null || loading.IsFaulted) {Notify("Модель недоступна. Перезапустите приложение.");return;}
             busy=true;
             testingMic=style==-2;
+            if(!testingMic && settings.Paste) {
+                target=Shortcut.GetForegroundWindow(); focus=Shortcut.Focus();
+                if(target!=settingsWindow)field=Shortcut.Capture();
+            }
             var selected=settings.ForStyle(style);
             cancelled=false;
             var capture=mic=new Microphone{Device=testingMic?panel.CurrentDevice:settings.InputDevice};
@@ -301,6 +312,7 @@ namespace Korovai {
             if(testingMic)panel.Preview(capture,"Говорите. Нажмите ещё раз для остановки.");
             else indicator.Start(capture);
             string resultHint=null;
+            bool pasteFailed=false;
             try {
                 StartCue(capture);
                 var engineTask=loading;
@@ -346,6 +358,7 @@ namespace Korovai {
                 if(settings.KeepHistory)panel.Remember(text);
                 bool inSettings=target==settingsWindow;
                 string message=await Shortcut.Insert(text,settings.Paste && !inSettings,target,focus,field);
+                pasteFailed=message!=null && settings.Paste && !inSettings;
                 if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
                 if(failure!=null) {Notify(failure+" Использован текст без правок ИИ."); if(message==null)message=failure;}
                 if(message!=null) resultHint=message;
@@ -361,7 +374,7 @@ namespace Korovai {
                     if(cancelled)resultHint=testingMic?"Запись отменена.":null;
                     if(testingMic)panel.Preview(null,resultHint??"Проверка завершена.");
                     else if(resultHint==null) indicator.Hide();
-                    else indicator.Message(resultHint);
+                    else indicator.Message(resultHint,pasteFailed);
                 }
                 testingMic=false;busy=false;
                 Announce();
