@@ -99,6 +99,29 @@ namespace Korovai {
         internal void Hide() {dismiss.Stop();timer.Stop(); window.Hide(); source=null;}
     }
 
+    // Called only on the dispatcher. A pending buffer from a stopped recording
+    // cannot play a cue for the next one.
+    internal sealed class RecordingCue {
+        bool played;
+        string started;
+        internal string Tooltip(string trigger,string stopped=null) {
+            // NotifyIcon.Text on .NET Framework is limited to 63 characters.
+            return "k.voice · "+trigger.Replace(" + ","+")+"\nСтарт "+started+
+                (stopped==null?"":" · Стоп "+stopped);
+        }
+        internal bool Start(Microphone capture, Microphone current) {
+            if(played || capture==null || capture!=current || capture.Stop.WaitOne(0))return false;
+            played=true;
+            started=Time();
+            return true;
+        }
+        internal static string Time() {return DateTime.Now.ToString("HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture);}
+        internal bool Stop() {
+            bool hadStart=played;
+            played=false;
+            return hadStart;
+        }
+    }
     internal sealed class App : Application {
         const string Title="k.voice · Голосовая диктовка";
         readonly Forms.NotifyIcon tray=new Forms.NotifyIcon();
@@ -113,10 +136,21 @@ namespace Korovai {
         static void Play(System.Media.SoundPlayer tone) {
             try {tone.Play();} catch(Exception) { /* No playback device. Dictation stays available. */ }
         }
+        readonly RecordingCue cue=new RecordingCue();
+        string trigger;
         async void StartCue(Microphone capture) {
+            if(exiting || !cue.Start(capture,mic))return;
             Play(startTone);
+            tray.Text=cue.Tooltip(trigger);
             await Task.Delay(110);
             if(!exiting && mic==capture)sound.Begin();
+        }
+        void StopCue() {
+            sound.Dispose();
+            if(cue.Stop() && !exiting) {
+                Play(stopTone);
+                tray.Text=cue.Tooltip(trigger,RecordingCue.Time());
+            }
         }
         Settings settings;
         Shortcut shortcut;
@@ -273,7 +307,7 @@ namespace Korovai {
             cancelled=true;
             shortcut.DisableEscape();
             mic.Stop.Set();mic=null;
-            sound.Dispose();Play(stopTone);
+            StopCue();
             tray.Icon=normal;
             indicator.Hide();
         }
@@ -290,8 +324,7 @@ namespace Korovai {
                     target=stopWindow; focus=stopFocus;
                     field=!testingMic && settings.Paste && target!=settingsWindow ? Shortcut.CaptureStop(startField) : null;
                 }
-                mic.Stop.Set(); mic=null; sound.Dispose();
-                Play(stopTone);
+                mic.Stop.Set(); mic=null; StopCue();
                 tray.Icon=normal;
                 if(testingMic)panel.Preview(null,"Распознаю…");else indicator.Wait("Распознаю…");
                 return;
@@ -300,6 +333,8 @@ namespace Korovai {
             if(loading==null || loading.IsFaulted) {Notify("Модель недоступна. Перезапустите приложение.");return;}
             busy=true;
             testingMic=style==-2;
+            int code=style<0?settings.Mods*256+settings.Key:settings.StyleKey(style);
+            trigger=testingMic?"Проверка микрофона":Shortcut.Label(code/256,code%256);
             if(!testingMic && settings.Paste) {
                 target=Shortcut.GetForegroundWindow(); focus=Shortcut.Focus();
                 if(target!=settingsWindow)field=Shortcut.Capture();
@@ -312,17 +347,22 @@ namespace Korovai {
             if(testingMic)panel.Preview(capture,"Говорите. Нажмите ещё раз для остановки.");
             else indicator.Start(capture);
             string resultHint=null;
-            bool pasteFailed=false;
+            bool persistentHint=false;
             try {
-                StartCue(capture);
                 var engineTask=loading;
                 string raw=await Task.Run(()=>{
                     // Queue the start of speech in memory if this is a cold launch.
                     var first=new System.Collections.Generic.List<float[]>();
                     Speech engine=null;
+                    bool received=false;
                     try {
                         capture.Record((pcm,n)=>{
                             if(cancelled)return;
+                            // The driver can open successfully and still deliver no input.
+                            if(!received && n>0) {
+                                received=true;
+                                Dispatcher.BeginInvoke((Action)(()=>StartCue(capture)));
+                            }
                             if(engine==null && !engineTask.IsCompleted && first.Count<80) {
                                 var copy=new float[n]; Array.Copy(pcm,copy,n); first.Add(copy);return;
                             }
@@ -340,7 +380,10 @@ namespace Korovai {
                             foreach(var part in first) engine.Feed(part,part.Length);
                         }
                         return engine.End();
-                    } finally {if(engine!=null)engine.Cancel();}
+                    } finally {
+                        capture.Stop.Set();
+                        if(engine!=null)engine.Cancel();
+                    }
                 });
                 if(exiting || cancelled) return;
                 if(raw.Length==0) {resultHint="Речь не распознана. Повторите фразу.";return;}
@@ -358,15 +401,16 @@ namespace Korovai {
                 if(settings.KeepHistory)panel.Remember(text);
                 bool inSettings=target==settingsWindow;
                 string message=await Shortcut.Insert(text,settings.Paste && !inSettings,target,focus,field);
-                pasteFailed=message!=null && settings.Paste && !inSettings;
+                persistentHint=message!=null && settings.Paste && !inSettings;
                 if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
                 if(failure!=null) {Notify(failure+" Использован текст без правок ИИ."); if(message==null)message=failure;}
                 if(message!=null) resultHint=message;
             } catch(ArgumentException ex) {resultHint=ex.Message;}
-              catch(InvalidOperationException ex) {resultHint="Не удалось записать звук.";Notify(ex.Message);}
+              catch(InvalidOperationException ex) {resultHint=ex.Message;persistentHint=true;}
               catch { resultHint="Диктовка не завершена. Проверьте микрофон и буфер обмена."; }
             finally {
                 shortcut.DisableEscape();
+                if(cue.Stop() && !exiting)tray.Text=cue.Tooltip(trigger,RecordingCue.Time());
                 sound.Dispose();
                 mic=null;field=null;capture.Stop.Dispose();
                 if(!exiting) {
@@ -374,7 +418,7 @@ namespace Korovai {
                     if(cancelled)resultHint=testingMic?"Запись отменена.":null;
                     if(testingMic)panel.Preview(null,resultHint??"Проверка завершена.");
                     else if(resultHint==null) indicator.Hide();
-                    else indicator.Message(resultHint,pasteFailed);
+                    else indicator.Message(resultHint,persistentHint);
                 }
                 testingMic=false;busy=false;
                 Announce();

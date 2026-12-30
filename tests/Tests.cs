@@ -176,6 +176,24 @@ namespace Korovai {
             public void Dispose(){}
         }
         static void RecordingTests() {
+            var cue=new RecordingCue();
+            var previousMic=new Microphone();
+            var currentMic=new Microphone();
+            using(previousMic.Stop)
+            using(currentMic.Stop) {
+                Check(!cue.Stop(),"no stop sound on failure before audio arrives");
+                Check(!cue.Start(previousMic,null) && !cue.Start(previousMic,currentMic),
+                    "ignore late microphone callbacks after cancel or restart");
+                previousMic.Stop.Set();
+                Check(!cue.Start(previousMic,previousMic) && !cue.Stop(),"silent when stopped before first buffer");
+                Check(cue.Start(currentMic,currentMic) && !cue.Start(currentMic,currentMic),
+                    "one start cue per live recording");
+                var tip=cue.Tooltip(Shortcut.Label(7,32),"23:59:59");
+                Check(tip.Length<=63 && tip.Contains("Ctrl+Alt+Shift+Пробел") && tip.EndsWith("23:59:59") &&
+                    cue.Tooltip("Проверка микрофона","23:59:59").Length<=63 &&
+                    !cue.Tooltip("Alt + Q").Contains("Стоп"),"last cue times and trigger fit the tray tooltip");
+                Check(cue.Stop() && !cue.Stop(),"single stop cue after a real start");
+            }
             var sound=new PlaybackMute();
             var output=new Speaker();
             sound.Begin(output);
