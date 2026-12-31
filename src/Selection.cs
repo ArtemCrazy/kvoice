@@ -294,8 +294,9 @@ namespace Korovai {
         void RedrawChange(Rectangle before) {
             if(before==area)return;
             using(var damage=Damage(before,area)) {
-                damage.Union(before.IsEmpty?Guide:Plaque(before));
-                damage.Union(area.IsEmpty?Guide:Plaque(area));
+                if(!before.IsEmpty)damage.Union(Plaque(before));
+                if(!area.IsEmpty)damage.Union(Plaque(area));
+                if(video && (before.IsEmpty || area.IsEmpty))damage.Union(Guide);
                 Invalidate(damage);
             }
         }
@@ -321,7 +322,8 @@ namespace Korovai {
                 else foreach(var part in strips)Backdrop(g,Rectangle.Round(part),shade);
             }
             if(area.IsEmpty){
-                string msg=(video?"k.record":"k.snap")+"     Выделите область   ·   Двойной щелчок — весь экран   ·   Esc — отмена";
+                if(!video)return;
+                const string msg="k.record     Выделите область   ·   Двойной щелчок — весь экран   ·   Esc — отмена";
                 var box=Guide;
                 using(var fill=new SolidBrush(Paper))g.FillRectangle(fill,box);
                 TextRenderer.DrawText(g,msg,Font,box,Black,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
