@@ -16,6 +16,7 @@ namespace Korovai {
         internal string Encoder;
         internal Rectangle Area;
         internal bool Mic,Sound,Pointer;
+        internal bool CapturesAudio {get{return Mic || Sound;}}
         internal string Destination;
         internal static string FindEncoder() {
             var dirs=new[]{AppDomain.CurrentDomain.BaseDirectory}.Concat((Environment.GetEnvironmentVariable("PATH")??"").Split(';'));

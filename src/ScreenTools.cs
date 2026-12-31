@@ -7,15 +7,14 @@ using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 
 namespace Korovai {
-    // The screenshot dialog runs a nested message loop. A stop hotkey may arrive
-    // inside that loop, before the image is copied and before focus returns.
-    internal sealed class DictationShots {
+    // Only the region picker takes focus. Never wait for the entire movie to finish.
+    internal sealed class DictationSelection {
         TaskCompletionSource<bool> pending;
         internal bool Selecting {get{return pending!=null;}}
         internal bool KeepVoiceTarget {get;private set;}
         internal bool PreserveClipboard {get;private set;}
-        internal static bool CanOpen(bool video,bool busy,bool recording,bool preview) {
-            return !busy || (!video && recording && !preview);
+        internal static bool CanOpen(bool busy,bool recording,bool preview) {
+            return !busy || (recording && !preview);
         }
         internal void StartVoice() {PreserveClipboard=false;KeepVoiceTarget=Selecting;}
         internal void Begin() {
@@ -31,7 +30,8 @@ namespace Korovai {
         }
     }
     internal sealed class ScreenTools {
-        internal bool Active {get;private set;}
+        bool choosing;
+        internal bool Active {get{return choosing || movie!=null;}}
         internal bool Copied {get;private set;}
         Selection selecting;
         BrushPrefs prefs;
@@ -45,6 +45,7 @@ namespace Korovai {
             try {return pick.ShowDialog();}
             finally {selecting=null;}
         }
+        internal ScreenMovie Movie {get{return movie;}}
         ScreenMovie movie;
         internal bool Recording {get{return movie!=null && !movie.Stopping;}}
         internal void Stop(){if(movie!=null)movie.Stopping=true;}
@@ -62,10 +63,10 @@ namespace Korovai {
         internal void OpenFolder() {
             try {Explore(null);}catch(Exception){MessageBox.Show("Не удалось открыть папку с видео.","k.tools");}
         }
-        internal async Task Open(bool video,Settings settings,bool fromTray) {
+        internal async Task SelectRegion(bool video,Settings settings,bool fromTray) {
             if(Active)return;
             Copied=false;
-            Active=true;
+            choosing=true;
             try {
                 // Only a tray click needs to wait for the popup to disappear.
                 if(fromTray)await Task.Delay(140);
@@ -96,19 +97,28 @@ namespace Korovai {
                         Sound=pick.Sound,Mic=pick.Mic,Pointer=pick.Pointer,
                         Destination=Path.Combine(Folder,"k.record "+DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+".mp4")};
                 }
-                await Task.Delay(180);
                 movie=next;
+            } catch(Exception e) {
+                MessageBox.Show((video?"Не удалось выбрать область видео. ":"Не удалось сделать снимок. ")+e.Message,
+                    video?"k.record":"k.snap",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            } finally {choosing=false;}
+        }
+        internal async Task<string> Record() {
+            var next=movie;
+            try {
+                await Task.Delay(180);
+                if(next.Stopping)return null;
                 using(var hud=new RecorderBar(next)) {
                     hud.Show();
                     try {await Task.Run(()=>next.Run());}
                     finally {hud.Hide();}
                 }
-                try {Explore(next.Destination);}
-                catch(Exception){MessageBox.Show("Файл сохранён в "+next.Destination,"k.record");}
-            } catch(Exception e) {
-                MessageBox.Show((video?"Не удалось записать видео. ":"Не удалось сделать снимок. ")+e.Message,
-                    video?"k.record":"k.snap",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-            } finally {movie=null;Active=false;}
+                return next.Destination;
+            } finally {movie=null;}
+        }
+        internal void ShowVideo(string file) {
+            try {Explore(file);}
+            catch(Exception){MessageBox.Show("Файл сохранён в "+file,"k.record");}
         }
     }
 
@@ -121,6 +131,9 @@ namespace Korovai {
         bool dragging;
         Point offset;
         protected override bool ShowWithoutActivation {get{return true;}}
+        protected override CreateParams CreateParams {
+            get {var p=base.CreateParams;p.ExStyle|=0x08000000;return p;} // WS_EX_NOACTIVATE
+        }
         internal RecorderBar(ScreenMovie source) {
             movie=source;
             FormBorderStyle=FormBorderStyle.None;TopMost=true;ShowInTaskbar=false;

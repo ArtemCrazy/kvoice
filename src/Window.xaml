@@ -319,7 +319,7 @@
        <TextBlock Grid.Column="1" Text="+" VerticalAlignment="Center" Margin="12,0" FontSize="17"/>
        <ComboBox Grid.Column="2" Name="VideoKey" AutomationProperties.Name="Клавиша видео"/>
       </Grid>
-      <TextBlock Text="Выберите область и нажмите «Записать». Повторите сочетание, чтобы остановить запись и сохранить MP4." Style="{StaticResource hint}" TextWrapping="Wrap"/>
+      <TextBlock Text="Выберите область и нажмите «Записать». Повторите сочетание, чтобы сохранить MP4. Во время записи можно диктовать. С включённым микрофоном ваш голос попадёт и в видео." Style="{StaticResource hint}" TextWrapping="Wrap"/>
       <Grid Margin="0,16,0,0"><TextBlock Text="Микрофон Windows по умолчанию" Style="{StaticResource label}"/><CheckBox Name="CaptureMic" HorizontalAlignment="Right" AutomationProperties.Name="Записывать микрофон"/></Grid>
       <Grid Margin="0,12,0,0"><TextBlock Text="Звук компьютера" Style="{StaticResource label}"/><CheckBox Name="CaptureSound" HorizontalAlignment="Right" AutomationProperties.Name="Записывать звук компьютера"/></Grid>
       <Grid Margin="0,12,0,0"><TextBlock Text="Показывать курсор и нажатия" Style="{StaticResource label}"/><CheckBox Name="ShowPointer" HorizontalAlignment="Right" AutomationProperties.Name="Показывать курсор и нажатия"/></Grid>

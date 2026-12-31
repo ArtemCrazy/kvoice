@@ -25,11 +25,11 @@ namespace Korovai {
             Console.WriteLine("OK  "+what);
         }
         static async Task PasteTests() {
-            var shots=new DictationShots();
+            var shots=new DictationSelection();
             shots.StartVoice();
-            Check(DictationShots.CanOpen(false,true,true,false) && !DictationShots.CanOpen(true,true,true,false)
-                && !DictationShots.CanOpen(false,true,false,false) && !DictationShots.CanOpen(false,true,true,true),
-                "only screenshot may overlap active dictation, excluding preview and processing");
+            Check(DictationSelection.CanOpen(true,true,false) && DictationSelection.CanOpen(false,false,false)
+                && !DictationSelection.CanOpen(true,false,false) && !DictationSelection.CanOpen(true,true,true),
+                "screenshots and video can start during dictation, excluding preview and processing");
             shots.Begin();
             var waiting=shots.WaitForClose();
             Check(shots.Selecting && !waiting.IsCompleted,"stop during screenshot defers text delivery");
@@ -44,6 +44,14 @@ namespace Korovai {
             Check(!shots.PreserveClipboard && shots.WaitForClose().IsCompleted,"save or cancel allows normal text paste");
             shots.StartVoice();
             Check(!shots.KeepVoiceTarget && !shots.PreserveClipboard,"independent voice session follows normal focus rules");
+            shots.Begin();
+            var selection=shots.WaitForClose();
+            shots.Finish(false);
+            Check(selection.IsCompleted && shots.KeepVoiceTarget && !shots.PreserveClipboard,
+                "voice started before movie resumes delivery when the region picker closes");
+            shots.StartVoice();
+            Check(shots.WaitForClose().IsCompleted && !shots.KeepVoiceTarget,
+                "voice started during video uses current focus without waiting for the movie");
             Check(Shortcut.CanType("Встреча в 15:30 🙂") && !Shortcut.CanType("раз\nдва") &&
                 !Shortcut.CanType("раз\tдва") && !Shortcut.CanType(new string('я',4097)),
                 "clipboard-free typing never synthesizes chat submission or tab navigation");
@@ -283,7 +291,7 @@ namespace Korovai {
             public bool Muted {get{return muted;}set{muted=value;writes++;}}
             public void Dispose(){}
         }
-        static void RepeatSnap(ScreenTools controller,IntPtr hotkeyWindow,int code,int voiceCode,DictationShots shots,Microphone mic) {
+        static void RepeatSnap(ScreenTools controller,IntPtr hotkeyWindow,int code,int voiceCode,DictationSelection shots,Microphone mic) {
             using(var source=new Bitmap(900,560))
             using(var pick=new Selection(source,new Rectangle(0,0,900,560),false,new Settings()))
             using(var guard=new System.Windows.Forms.Timer{Interval=2000}) {
@@ -408,6 +416,18 @@ namespace Korovai {
                 Check(cue.Stop() && !cue.Stop(),"single stop cue after a real start");
             }
             var sound=new PlaybackMute();
+            var silentMovie=new ScreenMovie();
+            var microphoneMovie=new ScreenMovie{Mic=true};
+            var systemMovie=new ScreenMovie{Sound=true};
+            Check(RecordingCue.AllowTone(null) && RecordingCue.AllowMute(null) &&
+                  RecordingCue.AllowTone(silentMovie) && RecordingCue.AllowMute(silentMovie),
+                  "silent video keeps normal dictation sounds and mute policy");
+            Check(!RecordingCue.AllowTone(microphoneMovie) && RecordingCue.AllowMute(microphoneMovie) &&
+                  !RecordingCue.AllowTone(systemMovie) && !RecordingCue.AllowMute(systemMovie),
+                  "protect microphone and loopback audio from cues and keep system track audible");
+            systemMovie.Clock.Start();systemMovie.Clock.Pause();
+            Check(!RecordingCue.AllowMute(systemMovie) && !RecordingCue.AllowTone(systemMovie),
+                  "pause does not change shared audio policy");
             var output=new Speaker();
             sound.Begin(output);
             Check(output.muted && output.writes==1,"mute during recording");
@@ -527,7 +547,7 @@ namespace Korovai {
                 int routed=99;
                 var combo=new Settings{Mods=7,Key=121,Smart=true,StyleKeys=new[]{0,7*256+119,7*256+120,0,0},SnapKey=7*256+115,VideoKey=7*256+116,LayoutKey=7*256+117};
                 var screenController=new ScreenTools();
-                var duringSnap=new DictationShots();
+                var duringSnap=new DictationSelection();
                 var fakeMic=new Microphone();
                 using(fakeMic.Stop)
                 using(var shortcut=new Shortcut(HwndSource.FromHwnd(handle),index=>{
@@ -759,16 +779,44 @@ namespace Korovai {
                 voice.Speak("Привет, ты сегодня будешь в офисе? Давай обсудим новый проект.");
                 voice.SetOutputToNull();
                 byte[] audio=sound.ToArray();
+                if(Environment.GetEnvironmentVariable("KVOICE_TEST_VIDEO")=="1") {
+                    var movie=new ScreenMovie{Encoder=ScreenMovie.FindEncoder(),Area=new Rectangle(0,0,320,180),
+                        Destination=Path.GetFullPath(".build/test-voice-video-"+Guid.NewGuid().ToString("N")+".mp4")};
+                    int frames=0;
+                    // Only generated pixels and synthesized speech. No desktop or input device.
+                    var recording=Task.Run(()=>movie.Run(g=>{
+                        g.Clear(System.Drawing.Color.FromArgb(0,80,frames%256));
+                        System.Threading.Interlocked.Increment(ref frames);
+                    }));
+                    try {
+                        Check(System.Threading.SpinWait.SpinUntil(()=>movie.Ready || recording.IsCompleted,5000) &&
+                            movie.Ready,"video encoding starts before dictation");
+                        int first=frames;
+                        var textDuringVideo=FeedSpeech(speech,audio);
+                        Check(textDuringVideo.ToLowerInvariant().Contains("проект") && movie.Ready && !recording.IsCompleted,
+                            "TinyASR returns Russian text while FFmpeg keeps recording");
+                        Check(System.Threading.SpinWait.SpinUntil(()=>frames>first+3,2000),
+                            "movie continues after dictation stops");
+                    } finally {
+                        movie.Stopping=true;
+                        recording.GetAwaiter().GetResult();
+                    }
+                    Check(new FileInfo(movie.Destination).Length>100,"parallel session produces a saved MP4");
+                    Console.WriteLine("Parallel video: "+movie.Destination);
+                }
+                string text=FeedSpeech(speech,audio);
+                Console.WriteLine(text);
+                Check(text.ToLowerInvariant().Contains("проект") && text.ToLowerInvariant().Contains("привет"),"Russian streaming recognition");
+            }
+        }
+        static string FeedSpeech(Speech speech,byte[] audio) {
                 speech.Begin("ru");
                 for(int i=0;i<audio.Length;i+=2048) {
                     var frame=new float[Math.Min(audio.Length-i,2048)/2];
                     for(int j=0;j<frame.Length;j++)frame[j]=BitConverter.ToInt16(audio,i+2*j)/32768f;
                     speech.Feed(frame,frame.Length);
                 }
-                string text=speech.End();
-                Console.WriteLine(text);
-                Check(text.ToLowerInvariant().Contains("проект") && text.ToLowerInvariant().Contains("привет"),"Russian streaming recognition");
-            }
+                return speech.End();
         }
     }
 }
