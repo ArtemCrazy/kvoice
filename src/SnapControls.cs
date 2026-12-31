@@ -38,17 +38,40 @@ namespace Korovai {
             path.AddArc(x+w-d,y+h-d,d,d,0,90);path.AddArc(x,y+h-d,d,d,90,90);
             path.CloseFigure();return path;
         }
-        internal PaperStrip(){DoubleBuffered=true;BackColor=Selection.Paper;}
-        protected override void OnSizeChanged(EventArgs e) {
-            base.OnSizeChanged(e);
-            if(Width<26 || Height<26)return;
-            using(var outline=Round(0,0,Width,Height,11))Region=new Region(outline);
+        internal PaperStrip(){
+            SetStyle(ControlStyles.SupportsTransparentBackColor|ControlStyles.ResizeRedraw,true);
+            DoubleBuffered=true;
+            // A native window region clips curved edges to whole pixels.
+            BackColor=Color.Transparent;
+        }
+        internal static void Smooth(Graphics target,Size size,Action<Graphics> paint) {
+            if(size.Width<=0 || size.Height<=0)return;
+            const int factor=4;
+            using(var layer=new Bitmap(size.Width*factor,size.Height*factor,System.Drawing.Imaging.PixelFormat.Format32bppPArgb)) {
+                using(var g=Graphics.FromImage(layer)) {
+                    g.ScaleTransform(factor,factor);
+                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    g.PixelOffsetMode=PixelOffsetMode.Half;
+                    paint(g);
+                }
+                var state=target.Save();
+                target.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                target.PixelOffsetMode=PixelOffsetMode.Half;
+                target.DrawImage(layer,new Rectangle(Point.Empty,size),0,0,layer.Width,layer.Height,GraphicsUnit.Pixel);
+                target.Restore(state);
+            }
         }
         protected override void OnPaint(PaintEventArgs e) {
             base.OnPaint(e);
-            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-            using(var p=Round(.5f,.5f,Width-1,Height-1,11))
-            using(var line=new Pen(Color.FromArgb(180,172,157)))e.Graphics.DrawPath(line,p);
+            if(Width<3 || Height<3)return;
+            Smooth(e.Graphics,ClientSize,g=>{
+                float radius=Math.Min(11*e.Graphics.DpiX/96f,(Math.Min(Width,Height)-1)/2f);
+                using(var p=Round(.5f,.5f,Width-1,Height-1,radius))
+                using(var fill=new SolidBrush(Selection.Paper))
+                using(var line=new Pen(Color.FromArgb(180,172,157))){
+                    g.FillPath(fill,p);g.DrawPath(line,p);
+                }
+            });
         }
     }
 
@@ -156,16 +179,18 @@ namespace Korovai {
         protected override void OnMouseMove(MouseEventArgs e){if(Capture)Adjust(e.X);}
         protected override void OnMouseUp(MouseEventArgs e){Capture=false;}
         protected override void OnPaint(PaintEventArgs e){
-            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-            int y=Height/2,x=LeftEdge+(Value-1)*Span/15;
-            float radius=Height*.2f;
-            using(var p=new Pen(Color.FromArgb(206,199,187),3)){
-                g.DrawLine(p,LeftEdge,y,LeftEdge+Span,y);
-                p.Color=Selection.Red;g.DrawLine(p,LeftEdge,y,x,y);
-            }
-            using(var fill=new SolidBrush(Selection.Red))g.FillEllipse(fill,x-radius,y-radius,radius*2,radius*2);
-            g.FillEllipse(Brushes.White,x-radius/3,y-radius/3,2*radius/3,2*radius/3);
-            TextRenderer.DrawText(g,Value.ToString(),Font,new Rectangle(Width-Height,0,Height,Height),Selection.Black,
+            PaperStrip.Smooth(e.Graphics,ClientSize,g=>{
+                float y=Height*.5f,x=LeftEdge+(Value-1)*Span/15f;
+                float radius=Height*.2f;
+                using(var p=new Pen(Color.FromArgb(206,199,187),Height/12f)){
+                    p.StartCap=p.EndCap=LineCap.Round;
+                    g.DrawLine(p,LeftEdge,y,LeftEdge+Span,y);
+                    p.Color=Selection.Red;g.DrawLine(p,LeftEdge,y,x,y);
+                }
+                using(var fill=new SolidBrush(Selection.Red))g.FillEllipse(fill,x-radius,y-radius,radius*2,radius*2);
+                g.FillEllipse(Brushes.White,x-radius/3,y-radius/3,2*radius/3,2*radius/3);
+            });
+            TextRenderer.DrawText(e.Graphics,Value.ToString(),Font,new Rectangle(Width-Height,0,Height,Height),Selection.Black,
                 TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);
         }
     }
