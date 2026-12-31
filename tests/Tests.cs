@@ -146,6 +146,9 @@ namespace Korovai {
             Check(LayoutRules.Plan("ljrevtynfwbz! ",false,true,"",out length,out russian)=="документация! ","extended dictionary with punctuation");
             Check(LayoutRules.Case("пример")=="Пример" && LayoutRules.Case("Пример")=="ПРИМЕР" &&
                 LayoutRules.Case("HELLO")=="hello","three case modes");
+            int reverted=LayoutDictionary.Id(LayoutDictionary.LastWord("раз Прив! "));
+            Check(reverted>=0 && LayoutDictionary.Matches(reverted,"прив") && LayoutDictionary.Matches(reverted,"привет")
+                && !LayoutDictionary.Matches(reverted,"hello") && !LayoutDictionary.Matches(-1,"xyz"),"manual reversal takes priority over live and space");
             foreach(var sample in new[]{"ghbdtn","HELLO ","hello ","ghbdtn.com ","a@ghbdtn ","ghbdtn1 ","gHbdtn ","xyz "})
                 Check(LayoutRules.Plan(sample,false,true,"",out length,out russian)==null,"conservative auto layout "+sample);
             Check(LayoutRules.Plan("ghbdtn ",false,true,"Test, Привет",out length,out russian)==null &&

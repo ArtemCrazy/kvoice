@@ -96,3 +96,14 @@ static void learnLayout(NSString *word,BOOL automatic,int pid,AXUIElementRef edi
     }
 }
 typedef enum {LayoutManual,LayoutSpace,LayoutLive,LayoutCase} LayoutMode;
+static NSString *lastLayoutWord(NSString *text) {
+    NSString *trimmed=[text stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" .,!?;:\t\r\n"]];
+    return [trimmed componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lastObject;
+}
+static BOOL matchesLayout(NSInteger identifier,NSString *word) {
+    if(identifier<0)return NO;
+    if(layoutId(word)==identifier)return YES;
+    for(NSUInteger n=4;n<word.length && n<=8;n++)
+        if(layoutId([word substringToIndex:n])==identifier)return YES;
+    return NO;
+}

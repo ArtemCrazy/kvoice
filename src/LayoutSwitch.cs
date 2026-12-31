@@ -29,6 +29,8 @@ namespace Korovai {
         int lastId=-1;
         int[] lastField;
         int lastTick;
+        int manualId=-1,manualTick;
+        int[] manualField;
         static bool AllowedProcess(IntPtr focus,Settings settings,bool auto=true) {
             int pid;
             GetWindowThreadProcessId(focus,out pid);
@@ -165,13 +167,20 @@ namespace Korovai {
                 auto?LayoutRules.Snippets(settings.LayoutSnippets):null,settings.LayoutLearn?Learning:null,
                 out length,out russian,out switchLanguage);
             if(replacement==null)return "Выделите текст или поставьте курсор после слова";
+            if(auto && manualField!=null && (uint)(Environment.TickCount-manualTick)<30000 &&
+               System.Linq.Enumerable.SequenceEqual(manualField,el.GetRuntimeId())) {
+                // UI Automation also reports our own edit. A manual choice wins through the next space.
+                bool sameWord=LayoutDictionary.Matches(manualId,LayoutDictionary.LastWord(replacement));
+                if(!live)manualField=null;
+                if(sameWord || (uint)(Environment.TickCount-manualTick)<240)return null;
+            }
             if(!selection) {
                 range.MoveEndpointByRange(start,original,end);
                 range.MoveEndpointByUnit(start,TextUnit.Character,-length);
             }
             string expected=text.Substring(text.Length-length);
             Func<bool> stable=()=>settings==config && elapsed.ElapsedMilliseconds<(auto?350:1500) &&
-                !Shortcut.Pressed() && stamp==Stamp() &&
+                !Shortcut.Pressed() && (!auto || stamp==Stamp()) &&
                 Shortcut.SameEditor(window,focus);
             Func<bool> same=()=>{
                 var current=AutomationElement.FocusedElement;
@@ -187,19 +196,29 @@ namespace Korovai {
                 sent=Shortcut.TypeText(replacement);
                 if(!sent)return Unsupported;
             } finally {
-                if(!sent && !selection && same() && editor.GetSelection()[0].Compare(range))original.Select();
+                // Mouse motion changes the input timestamp too. Don't strand our temporary
+                // selection when abandoning an automatic replacement.
+                if(!sent && !selection && Shortcut.SameEditor(window,focus) &&
+                   Automation.Compare(el,AutomationElement.FocusedElement)) {
+                    var current=editor.GetSelection();
+                    if(current.Length==1 && current[0].Compare(range) && current[0].GetText(length+1)==expected)
+                        original.Select();
+                }
+            }
+            if(!auto) {
+                manualId=LayoutDictionary.Id(LayoutDictionary.LastWord(expected));
+                manualField=el.GetRuntimeId();manualTick=Environment.TickCount;
             }
             if(settings.LayoutSound)System.Media.SystemSounds.Asterisk.Play();
             if(!switchLanguage)return null;
             if(settings.LayoutLearn && !selection) {
                 var fieldId=el.GetRuntimeId();
-                string word=(auto?replacement:expected).TrimEnd(' ','.',',','!','?',':',';');
+                string word=LayoutDictionary.LastWord(auto?replacement:expected);
                 if(auto) {
                     lastId=LayoutDictionary.Id(word);lastField=fieldId;lastTick=Environment.TickCount;
                 } else if(lastId>=0 && (uint)(Environment.TickCount-lastTick)<30000 &&
                     lastField!=null && fieldId!=null && System.Linq.Enumerable.SequenceEqual(lastField,fieldId)) {
-                    for(int n=3;n<=word.Length;n++)
-                        if(LayoutDictionary.Id(word.Substring(0,n))==lastId){Learning.Remember(lastId);break;}
+                    if(LayoutDictionary.Matches(lastId,word))Learning.Remember(lastId);
                     lastId=-1;
                 }
             }

@@ -33,6 +33,16 @@ namespace Korovai {
             id=-1;return 0;
         }
         internal static int Id(string word) {int id;Lookup(word,out id);return id;}
+        internal static string LastWord(string text) {
+            string value=text.TrimEnd(' ','.',',','!','?',':',';','\r','\n','\t');
+            return value.Substring(1+value.LastIndexOfAny(new[]{' ','\t','\r','\n'}));
+        }
+        internal static bool Matches(int id,string word) {
+            if(id<0)return false;
+            if(Id(word)==id)return true;
+            for(int n=4;n<word.Length && n<=8;n++)if(Id(word.Substring(0,n))==id)return true;
+            return false;
+        }
     }
 
     // Only dictionary offsets reach disk. No user text, editor IDs or event history.
@@ -67,7 +77,7 @@ namespace Korovai {
             }
         }
         internal void Reset() {
-            lock(skipped) {File.Delete(file);skipped.Clear();}
+            lock(skipped) {if(File.Exists(file))File.Delete(file);skipped.Clear();}
         }
     }
 }

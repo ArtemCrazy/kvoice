@@ -80,6 +80,8 @@ static NSString *layoutPlan(NSString *text,BOOL selection,BOOL automatic,NSStrin
 }
 static BOOL testLayout(void) {
     NSUInteger n;BOOL ru,change;
+    if(!matchesLayout(layoutId(lastLayoutWord(@"раз Прив! ")),@"привет") ||
+       matchesLayout(layoutId(@"прив"),@"hello"))return NO;
     if(![planLayout(@"ghbd",NO,LayoutLive,@{},&n,&ru,&change) isEqualToString:@"прив"] || !change || !ru ||
        ![planLayout(@"рудд",NO,LayoutLive,@{},&n,&ru,&change) isEqualToString:@"hell"] || ru ||
        ![planLayout(@"дд ",NO,LayoutSpace,@{@"layoutSnippets":@"дд = Добрый день!"},&n,&ru,&change) isEqualToString:@"Добрый день! "] || change ||
@@ -169,6 +171,15 @@ static NSString *replaceLayout(NSDictionary *config,int pid,LayoutMode mode,id c
     NSUInteger length;BOOL ru,change;
     NSString *output=planLayout(text,original.length>0,mode,config,&length,&ru,&change);
     if(!output || text.length!=range.length)return @"Выделите текст или поставьте курсор после слова";
+    static int manualPID;
+    static CFHashCode manualField;
+    static NSInteger manualId;
+    static double manualTime;
+    double age=NSProcessInfo.processInfo.systemUptime-manualTime;
+    if(automatic && manualPID==pid && manualField==CFHash(editor) && age<30) {
+        if(mode==LayoutSpace)manualPID=0;
+        if(age<.24 || matchesLayout(manualId,lastLayoutWord(output)))return nil;
+    }
     range.location+=range.length-length;range.length=length;
     BOOL (^stable)(CFRange)=^BOOL(CFRange expected) {
         CFRange now;
@@ -181,6 +192,10 @@ static NSString *replaceLayout(NSDictionary *config,int pid,LayoutMode mode,id c
        AXUIElementSetAttributeValue(editor,kAXSelectedTextAttribute,(__bridge CFStringRef)output)!=kAXErrorSuccess) {
         if(!original.length && stable(range))setLayoutRange(editor,original);
         return unsupported;
+    }
+    if(!automatic) {
+        manualPID=pid;manualField=CFHash(editor);manualTime=NSProcessInfo.processInfo.systemUptime;
+        manualId=layoutId(lastLayoutWord(text));
     }
     if([config[@"layoutSound"] boolValue])NSBeep();
     if(!change)return nil;
