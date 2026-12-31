@@ -12,8 +12,8 @@ using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 
-[assembly: AssemblyTitle("k.voice · Голосовая диктовка")]
-[assembly: AssemblyProduct("k.voice")]
+[assembly: AssemblyTitle("k.tools")]
+[assembly: AssemblyProduct("k.tools")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyInformationalVersion("1.0.0")]
@@ -106,7 +106,7 @@ namespace Korovai {
         string started;
         internal string Tooltip(string trigger,string stopped=null) {
             // NotifyIcon.Text on .NET Framework is limited to 63 characters.
-            return "k.voice · "+trigger.Replace(" + ","+")+"\nСтарт "+started+
+            return "k.tools · "+trigger.Replace(" + ","+")+"\nСтарт "+started+
                 (stopped==null?"":" · Стоп "+stopped);
         }
         internal bool Start(Microphone capture, Microphone current) {
@@ -123,7 +123,7 @@ namespace Korovai {
         }
     }
     internal sealed class App : Application {
-        const string Title="k.voice · Голосовая диктовка";
+        const string Title="k.tools";
         readonly Forms.NotifyIcon tray=new Forms.NotifyIcon();
         readonly Indicator indicator=new Indicator();
         readonly PlaybackMute sound=new PlaybackMute();
@@ -203,6 +203,7 @@ namespace Korovai {
                 } else if(settings.Smart)shortcut.Bind(settings.ForStyle(-1));
             }
             panel.TryMic=()=>Toggle(-2);
+            panel.Get<Button>("OpenVideos").Click+=(s,e)=>screen.OpenFolder();
             panel.Apply=Apply;
             normal=Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
             recording=new Drawing.Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("record.ico"));
@@ -212,14 +213,14 @@ namespace Korovai {
             tray.ContextMenuStrip.Items.Add("История диктовок",null,(s,e)=>{panel.Show();panel.Library(true);});
             var toolSeparator=new Forms.ToolStripSeparator();
             tray.ContextMenuStrip.Items.Add(toolSeparator);
-            var snapItem=tray.ContextMenuStrip.Items.Add("Снимок экрана",null,(s,e)=>OpenScreen(false,true));
+            var snapItem=tray.ContextMenuStrip.Items.Add("Скриншот",null,(s,e)=>OpenScreen(false,true));
             var videoItem=tray.ContextMenuStrip.Items.Add("Запись экрана",null,(s,e)=>OpenScreen(true,true));
             var folderItem=tray.ContextMenuStrip.Items.Add("Папка с видео",null,(s,e)=>screen.OpenFolder());
             tray.ContextMenuStrip.Opening+=(s,e)=>{
                 toolSeparator.Visible=settings.SnapEnabled || settings.VideoEnabled;
                 snapItem.Visible=settings.SnapEnabled;
                 videoItem.Visible=folderItem.Visible=settings.VideoEnabled;
-                snapItem.Text=ToolLabel("Снимок экрана",settings.SnapKey);
+                snapItem.Text=ToolLabel("Скриншот",settings.SnapKey);
                 videoItem.Text=ToolLabel(screen.Recording?"Остановить запись":"Запись экрана",settings.VideoKey);
                 snapItem.Enabled=!busy && !screen.Active;
                 videoItem.Enabled=!busy && (!screen.Active || screen.Recording);

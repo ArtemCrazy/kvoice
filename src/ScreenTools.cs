@@ -36,7 +36,7 @@ namespace Korovai {
             Process.Start(new ProcessStartInfo(exe,(file!=null?"/select,":"")+"\""+(file??Folder)+"\""){UseShellExecute=false});
         }
         internal void OpenFolder() {
-            try {Explore(null);}catch(Exception){MessageBox.Show("Не удалось открыть папку с видео.","k.voice");}
+            try {Explore(null);}catch(Exception){MessageBox.Show("Не удалось открыть папку с видео.","k.tools");}
         }
         internal async void Open(bool video,Settings settings,bool fromTray) {
             if(Active)return;
@@ -47,7 +47,7 @@ namespace Korovai {
                 else await Task.Yield();
                 string encoder=video?ScreenMovie.FindEncoder():null;
                 if(video && encoder==null) {
-                    MessageBox.Show("Для видео нужен FFmpeg с поддержкой H.264. Положите ffmpeg.exe рядом с программой или добавьте его в PATH и перезапустите k.voice.","k.record");
+                    MessageBox.Show("Для видео нужен FFmpeg с поддержкой H.264. Положите ffmpeg.exe рядом с программой или добавьте его в PATH и перезапустите k.tools.","k.record");
                     return;
                 }
                 var bounds=SystemInformation.VirtualScreen;

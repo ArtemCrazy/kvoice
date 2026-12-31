@@ -37,11 +37,14 @@ namespace Korovai {
             Get<TextBlock>("Version").Text=Updates.Current;
             accent = (Brush)Window.Resources["Red"];
             ink = (Brush)Window.Resources["Ink"];
-            Get<ScrollViewer>("Scroll").MaxHeight = Math.Max(180,SystemParameters.WorkArea.Height - 225);
+            Get<ScrollViewer>("Scroll").MaxHeight = Math.Max(180,SystemParameters.WorkArea.Height - 266);
             Get<Grid>("Header").MouseLeftButtonDown += (s,e)=>{if(e.ButtonState==MouseButtonState.Pressed) Window.DragMove();};
             Get<Button>("Hide").Click += (s,e)=>Close();
+            Get<Button>("VoiceTab").Click += (s,e)=>Tab(false);
             Get<Button>("BasicTab").Click += (s,e)=>Tab(false);
             Get<Button>("ScreenTab").Click += (s,e)=>OpenTab("Screen");
+            Get<Button>("VideoTab").Click += (s,e)=>OpenTab("Video");
+            Get<Button>("GeneralTab").Click += (s,e)=>OpenTab("General");
             Get<Button>("AiTab").Click += (s,e)=>Tab(true);
             Get<Button>("AboutTab").Click+=(s,e)=>Tab(false,true);
             Get<Button>("TryMic").Click+=(s,e)=>{if(TryMic!=null)TryMic();};
@@ -248,14 +251,26 @@ namespace Korovai {
         }
         internal void Tab(bool ai,bool about=false) {OpenTab(about?"About":ai?"Ai":"Basic");}
         internal void Library(bool recent) {OpenTab(recent?"History":"Words");}
+        static readonly string[] VoicePages={"Basic","Ai","Words","History"};
+        static readonly string[] MainPages={"Voice","Screen","Video","General","About"};
         void OpenTab(string tab) {
             if(tab!="Basic" && preview!=null && TryMic!=null)TryMic();
-            foreach(var page in new[]{"Basic","Ai","About","History","Words","Screen"}) {
-                bool on=page==tab;
-                Get<StackPanel>(page=="Ai"?"AI":page).Visibility=on?Visibility.Visible:Visibility.Collapsed;
+            bool voice=Array.IndexOf(VoicePages,tab)>=0;
+            string main=voice?"Voice":tab;
+            Get<StackPanel>("VoiceTabs").Visibility=voice?Visibility.Visible:Visibility.Collapsed;
+            foreach(var page in MainPages) {
+                bool on=page==main;
+                if(page!="Voice")Get<StackPanel>(page).Visibility=on?Visibility.Visible:Visibility.Collapsed;
                 Get<Border>(page+"Mark").BorderBrush=on?accent:Brushes.Transparent;
                 Get<Button>(page+"Tab").Foreground=on?ink:muted;
             }
+            foreach(var page in VoicePages) {
+                bool on=page==tab;
+                Get<StackPanel>(page=="Ai"?"AI":page).Visibility=on?Visibility.Visible:Visibility.Collapsed;
+                Get<Border>(page+"Mark").BorderBrush=on?ink:Brushes.Transparent;
+                Get<Button>(page+"Tab").Foreground=on?ink:muted;
+            }
+            Get<System.Windows.Documents.Run>("Module").Text=voice?"voice":tab=="Screen"?"snap":tab=="Video"?"record":"tools";
             if(tab=="History")ShowHistory();
             if(tab=="Ai")Smart();
             Get<ScrollViewer>("Scroll").ScrollToTop();

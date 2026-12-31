@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="k.voice · Голосовая диктовка"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="k.tools"
  Width="496" SizeToContent="Height" WindowStartupLocation="CenterScreen" WindowStyle="None"
  ResizeMode="NoResize" Background="#f3efe6" Foreground="#121212" FontFamily="Segoe UI" FontSize="14"
  TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
@@ -165,7 +165,7 @@
       <Path Data="M1,9 L1,10 A7,7 0 0 0 15,10 L15,9 M8,17 L8,21 M5,21 L11,21"
         Stroke="{StaticResource Red}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
      </Canvas>
-     <TextBlock Text="Голосовая диктовка" VerticalAlignment="Center" FontFamily="Georgia" FontWeight="Bold" FontSize="22"/>
+     <TextBlock Name="ProductName" VerticalAlignment="Center" FontFamily="Georgia" FontWeight="Bold" FontSize="26"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Text="tools"/></TextBlock>
     </StackPanel>
     <Button Name="Hide" ToolTip="Свернуть в трей" AutomationProperties.Name="Свернуть в трей" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="10" Margin="0,0,-8,0">
      <Path Data="M0,0 L13,13 M13,0 L0,13" Stroke="#121212" StrokeThickness="1.6"/>
@@ -173,27 +173,41 @@
    </Grid>
    <Grid>
     <Border BorderThickness="0,0,0,1" BorderBrush="#C9C4B9"/>
-    <StackPanel Orientation="Horizontal">
-     <Border Name="BasicMark" BorderThickness="0,0,0,3" Margin="0,0,11,0">
-      <Button Name="BasicTab" Content="Диктовка" Style="{StaticResource TabLink}"/>
+    <Grid Name="MainTabs">
+     <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+     </Grid.ColumnDefinitions>
+     <Border Grid.Column="0" Name="VoiceMark" BorderThickness="0,0,0,3">
+      <Button Name="VoiceTab" Content="Диктовка" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Name="AiMark" BorderThickness="0,0,0,3">
-      <Button Name="AiTab" Content="Стили ИИ" Style="{StaticResource TabLink}"/>
+     <Border Grid.Column="2" Name="ScreenMark" BorderThickness="0,0,0,3">
+      <Button Name="ScreenTab" Content="Скриншоты" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Name="ScreenMark" BorderThickness="0,0,0,3" Margin="11,0,0,0">
-      <Button Name="ScreenTab" Content="Экран" Style="{StaticResource TabLink}"/>
+     <Border Grid.Column="4" Name="VideoMark" BorderThickness="0,0,0,3">
+      <Button Name="VideoTab" Content="Видеозапись" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Name="WordsMark" BorderThickness="0,0,0,3" Margin="11,0,0,0">
-      <Button Name="WordsTab" Content="Словарь" Style="{StaticResource TabLink}"/>
+     <Border Grid.Column="6" Name="GeneralMark" BorderThickness="0,0,0,3">
+      <Button Name="GeneralTab" Content="Настройки" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Name="HistoryMark" BorderThickness="0,0,0,3" Margin="11,0,0,0">
-      <Button Name="HistoryTab" Content="История" Style="{StaticResource TabLink}"/>
-     </Border>
-     <Border Name="AboutMark" BorderThickness="0,0,0,3" Margin="11,0,0,0">
+     <Border Grid.Column="8" Name="AboutMark" BorderThickness="0,0,0,3">
       <Button Name="AboutTab" Content="Об авторе" Style="{StaticResource TabLink}"/>
      </Border>
-    </StackPanel>
+    </Grid>
    </Grid>
+   <StackPanel Name="VoiceTabs" Orientation="Horizontal" Margin="0,5,0,0">
+    <Border Name="BasicMark" BorderThickness="0,0,0,1" Margin="0,0,18,0">
+     <Button Name="BasicTab" Content="Основное" FontSize="13" Style="{StaticResource TabLink}"/>
+    </Border>
+    <Border Name="AiMark" BorderThickness="0,0,0,1" Margin="0,0,18,0">
+     <Button Name="AiTab" Content="Стили ИИ" FontSize="13" Style="{StaticResource TabLink}"/>
+    </Border>
+    <Border Name="WordsMark" BorderThickness="0,0,0,1" Margin="0,0,18,0">
+     <Button Name="WordsTab" Content="Словарь" FontSize="13" Style="{StaticResource TabLink}"/>
+    </Border>
+    <Border Name="HistoryMark" BorderThickness="0,0,0,1" Margin="0,0,18,0">
+     <Button Name="HistoryTab" Content="История" FontSize="13" Style="{StaticResource TabLink}"/>
+    </Border>
+   </StackPanel>
    <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <Grid>
      <StackPanel Name="Basic" Margin="0,0,0,6">
@@ -234,14 +248,18 @@
        <TextBlock Text="Вставлять текст автоматически" Style="{StaticResource label}"/>
        <CheckBox Name="Paste" HorizontalAlignment="Right" AutomationProperties.Name="Вставлять текст автоматически"/>
       </Grid>
-      <Grid Margin="0,12,0,0">
+     </StackPanel>
+     <StackPanel Name="General" Visibility="Collapsed" Margin="0,20,0,10">
+      <Grid>
        <TextBlock Text="Запускать вместе с Windows" Style="{StaticResource label}"/>
        <CheckBox Name="AutoStart" HorizontalAlignment="Right" AutomationProperties.Name="Запускать вместе с Windows"/>
       </Grid>
-      <Grid Margin="0,12,0,0">
+      <Border Margin="0,16" Height="1" Background="{StaticResource Line}"/>
+      <Grid>
        <TextBlock Text="Проверять обновления" Style="{StaticResource label}"/>
        <CheckBox Name="AutoUpdate" HorizontalAlignment="Right" AutomationProperties.Name="Проверять обновления"/>
       </Grid>
+      <TextBlock Text="При запуске и затем раз в сутки. Установка только с вашего согласия." Style="{StaticResource hint}" TextWrapping="Wrap" Margin="0,6,0,0"/>
       <Button Name="CheckUpdate" HorizontalAlignment="Right" Margin="0,6,0,0" Style="{StaticResource TabLink}" FontSize="13" Padding="0,4" Foreground="#B32A1D" Content="Проверить обновления"/>
      </StackPanel>
      <StackPanel Name="Screen" Visibility="Collapsed" Margin="0,17,0,10">
@@ -254,6 +272,9 @@
       </Grid>
       <TextBlock Text="Выделите область и повторите сочетание, чтобы скопировать снимок. Enter тоже копирует. Ctrl + S сохраняет PNG." Style="{StaticResource hint}" TextWrapping="Wrap"/>
       <Border Margin="0,15" Height="1" Background="{StaticResource Line}"/>
+      <TextBlock Text="Двойной щелчок выделяет весь монитор. Колёсико мыши меняет толщину линии. Esc отменяет снимок." Style="{StaticResource hint}" TextWrapping="Wrap"/>
+     </StackPanel>
+     <StackPanel Name="Video" Visibility="Collapsed" Margin="0,17,0,10">
       <Grid><TextBlock Text="Запись экрана" Style="{StaticResource label}"/><CheckBox Name="VideoEnabled" HorizontalAlignment="Right" AutomationProperties.Name="Включить запись экрана"/></Grid>
       <StackPanel IsEnabled="{Binding IsChecked,ElementName=VideoEnabled}">
       <Grid Margin="0,8,0,6">
@@ -262,13 +283,13 @@
        <TextBlock Grid.Column="1" Text="+" VerticalAlignment="Center" Margin="12,0" FontSize="17"/>
        <ComboBox Grid.Column="2" Name="VideoKey" AutomationProperties.Name="Клавиша видео"/>
       </Grid>
-      <TextBlock Text="Выберите область и нажмите «Записать». Повторите сочетание для остановки. Видео сохраняется в «Видео» → k.voice." Style="{StaticResource hint}" TextWrapping="Wrap"/>
+      <TextBlock Text="Выберите область и нажмите «Записать». Повторите сочетание, чтобы остановить запись и сохранить MP4." Style="{StaticResource hint}" TextWrapping="Wrap"/>
       <Grid Margin="0,16,0,0"><TextBlock Text="Микрофон Windows по умолчанию" Style="{StaticResource label}"/><CheckBox Name="CaptureMic" HorizontalAlignment="Right" AutomationProperties.Name="Записывать микрофон"/></Grid>
       <Grid Margin="0,12,0,0"><TextBlock Text="Звук компьютера" Style="{StaticResource label}"/><CheckBox Name="CaptureSound" HorizontalAlignment="Right" AutomationProperties.Name="Записывать звук компьютера"/></Grid>
       <Grid Margin="0,12,0,0"><TextBlock Text="Показывать курсор и нажатия" Style="{StaticResource label}"/><CheckBox Name="ShowPointer" HorizontalAlignment="Right" AutomationProperties.Name="Показывать курсор и нажатия"/></Grid>
       </StackPanel>
       <Border Margin="0,15" Height="1" Background="{StaticResource Line}"/>
-      <TextBlock Text="Двойной щелчок выбирает весь монитор. Esc отменяет выбор. Включённые инструменты доступны в меню значка в трее." Style="{StaticResource hint}" TextWrapping="Wrap"/>
+      <Button Name="OpenVideos" HorizontalAlignment="Left" Style="{StaticResource TabLink}" Foreground="#B32A1D" Content="Открыть папку с видео ↗"/>
      </StackPanel>
      <StackPanel Name="AI" Visibility="Collapsed" Margin="0,14,0,0">
       <Grid>
@@ -383,7 +404,7 @@
      <Button Name="Save" Content="Готово" DockPanel.Dock="Right" Style="{StaticResource primary}" MinWidth="106"/>
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
       <StackPanel Name="Brand" Orientation="Horizontal">
-       <TextBlock FontFamily="Georgia" FontWeight="Bold" FontSize="16" Margin="0,4,0,0"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Text="voice"/></TextBlock>
+       <TextBlock FontFamily="Georgia" FontWeight="Bold" FontSize="16" Margin="0,4,0,0"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Name="Module" Text="voice"/></TextBlock>
        <TextBlock Name="Version" Foreground="#645F58" FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0" VerticalAlignment="Top"/>
       </StackPanel>
       <Ellipse Name="Dot" Width="8" Height="8" Fill="{StaticResource Red}" Margin="0,0,9,0" Visibility="Collapsed"/>

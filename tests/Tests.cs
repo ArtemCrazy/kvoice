@@ -96,21 +96,42 @@ namespace Korovai {
                 ApiError.Explain(404).Contains("Модель") && ApiError.Explain(429).Contains("лимит"),"actionable API errors");
         }
         static void ToolsTests(Panel panel) {
+            var module=panel.Get<System.Windows.Documents.Run>("Module");
+            var voiceTabs=panel.Get<StackPanel>("VoiceTabs");
+            var logo=string.Concat(panel.Get<TextBlock>("ProductName").Inlines.OfType<System.Windows.Documents.Run>().Select(r=>r.Text));
+            Check(panel.Window.Title=="k.tools" && logo=="k.tools" &&
+                voiceTabs.IsVisible && module.Text=="voice","k.tools and dictation navigation");
             panel.Get<Button>("ScreenTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Window.UpdateLayout();
             Check(panel.Get<StackPanel>("Screen").IsVisible && panel.Get<ComboBox>("SnapKey").Text=="S" &&
-                panel.Get<ComboBox>("VideoKey").Text=="R" && panel.Get<CheckBox>("CaptureMic").IsChecked==false &&
-                panel.Get<CheckBox>("CaptureSound").IsChecked==false,"screen shortcuts and privacy defaults");
+                !voiceTabs.IsVisible && module.Text=="snap" && !panel.Get<StackPanel>("Video").IsVisible,"screenshots have a dedicated page");
             panel.Get<ComboBox>("SnapMod").SelectedIndex=0;
             Check(!panel.Get<ComboBox>("SnapKey").IsEnabled && panel.Modified(),"screen shortcut can be disabled");
-            panel.Reset();
+            panel.Get<Button>("VideoTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            panel.Window.UpdateLayout();
+            Check(panel.Get<StackPanel>("Video").IsVisible && !panel.Get<StackPanel>("Screen").IsVisible &&
+                module.Text=="record" && panel.Get<Button>("OpenVideos").IsVisible &&
+                panel.Get<ComboBox>("VideoKey").Text=="R" && panel.Get<CheckBox>("CaptureMic").IsChecked==false &&
+                panel.Get<CheckBox>("CaptureSound").IsChecked==false,"screen shortcuts and privacy defaults");
             panel.Get<CheckBox>("VideoEnabled").IsChecked=false;
             panel.Window.UpdateLayout();
             Check(!panel.Get<ComboBox>("VideoMod").IsEnabled && panel.Modified(),"optional recording module");
+            panel.Get<Button>("GeneralTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            panel.Window.UpdateLayout();
+            Check(module.Text=="tools" && !voiceTabs.IsVisible && panel.Get<CheckBox>("AutoStart").IsVisible &&
+                panel.Get<Button>("CheckUpdate").IsVisible,"general startup and updates page");
+            panel.Get<Button>("VoiceTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            panel.Get<Button>("HistoryTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            panel.Window.UpdateLayout();
+            Check(voiceTabs.IsVisible && panel.Get<StackPanel>("History").IsVisible &&
+                !panel.Get<CheckBox>("AutoStart").IsVisible && panel.Get<ComboBox>("SnapMod").SelectedIndex==0 &&
+                panel.Get<CheckBox>("VideoEnabled").IsChecked==false,"secondary tabs preserve unsaved edits");
             panel.Reset();
             panel.Library(false);panel.Window.UpdateLayout();
             var last=panel.Get<Button>("AboutTab");
-            Check(last.TranslatePoint(new System.Windows.Point(last.ActualWidth,0),panel.Window).X<478,"six tabs fit");
+            var main=panel.Get<Grid>("MainTabs");
+            Check(main.Children.Count==5 && main.ColumnDefinitions[1].ActualWidth>=6 &&
+                last.TranslatePoint(new System.Windows.Point(last.ActualWidth,0),panel.Window).X<478,"five main tabs fit with spacing");
             var row=(StackPanel)panel.Get<StackPanel>("Rules").Children[0];
             ((TextBox)row.Children[0]).Text="крейзи студио";((TextBox)row.Children[2]).Text="Crazy Studio";
             panel.Get<TextBox>("Example").Text="Это крейзи студио.";
