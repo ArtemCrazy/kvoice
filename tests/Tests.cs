@@ -96,9 +96,21 @@ namespace Korovai {
                 ApiError.Explain(404).Contains("Модель") && ApiError.Explain(429).Contains("лимит"),"actionable API errors");
         }
         static void ToolsTests(Panel panel) {
+            panel.Get<Button>("ScreenTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            panel.Window.UpdateLayout();
+            Check(panel.Get<StackPanel>("Screen").IsVisible && panel.Get<ComboBox>("SnapKey").Text=="S" &&
+                panel.Get<ComboBox>("VideoKey").Text=="R" && panel.Get<CheckBox>("CaptureMic").IsChecked==false &&
+                panel.Get<CheckBox>("CaptureSound").IsChecked==false,"screen shortcuts and privacy defaults");
+            panel.Get<ComboBox>("SnapMod").SelectedIndex=0;
+            Check(!panel.Get<ComboBox>("SnapKey").IsEnabled && panel.Modified(),"screen shortcut can be disabled");
+            panel.Reset();
+            panel.Get<CheckBox>("VideoEnabled").IsChecked=false;
+            panel.Window.UpdateLayout();
+            Check(!panel.Get<ComboBox>("VideoMod").IsEnabled && panel.Modified(),"optional recording module");
+            panel.Reset();
             panel.Library(false);panel.Window.UpdateLayout();
             var last=panel.Get<Button>("AboutTab");
-            Check(last.TranslatePoint(new System.Windows.Point(last.ActualWidth,0),panel.Window).X<478,"five tabs fit");
+            Check(last.TranslatePoint(new System.Windows.Point(last.ActualWidth,0),panel.Window).X<478,"six tabs fit");
             var row=(StackPanel)panel.Get<StackPanel>("Rules").Children[0];
             ((TextBox)row.Children[0]).Text="крейзи студио";((TextBox)row.Children[2]).Text="Crazy Studio";
             panel.Get<TextBox>("Example").Text="Это крейзи студио.";
@@ -175,7 +187,53 @@ namespace Korovai {
             public bool Muted {get{return muted;}set{muted=value;writes++;}}
             public void Dispose(){}
         }
+        static void ScreenTests() {
+            var rect=Mark.Bounds(new System.Drawing.Point(205,135),new System.Drawing.Point(40,22));
+            Check(rect==new Rectangle(40,22,165,113) && ScreenMovie.Even(rect)==new Rectangle(40,22,164,112),"reverse drag and H.264 dimensions");
+            using(var bmp=new Bitmap(300,200)){
+                using(var g=Graphics.FromImage(bmp))g.Clear(System.Drawing.Color.White);
+                var marks=new System.Collections.Generic.List<Mark>();
+                foreach(InkTool tool in Enum.GetValues(typeof(InkTool))) {
+                    if(tool==InkTool.Move)continue;
+                    var mark=new Mark{Tool=tool,Ink=System.Drawing.Color.Red,Width=3,Text="1"};
+                    mark.Points.Add(new System.Drawing.Point(50,32));
+                    mark.Points.Add(new System.Drawing.Point(100,60));
+                    marks.Add(mark);
+                    using(var result=Selection.Render(bmp,rect,marks)){
+                        Check(result.Size==rect.Size && result.GetPixel(150,100).R==255 &&
+                            (tool!=InkTool.Cover || result.GetPixel(15,14).R==0),"render cropped "+tool);
+                    }
+                }
+                using(var undo=Selection.Render(bmp,rect,new Mark[0]))Check(undo.GetPixel(15,14).R==255,"non-destructive undo");
+                using(var ui=new Selection(bmp,new Rectangle(-300,0,300,200),true,new Settings()))
+                    Check(!ui.Mic && !ui.Sound && ui.Pointer,"recording setup does not open devices");
+            }
+            var clock=new MovieClock();clock.Start();clock.Pause();
+            long t=clock.Ticks;System.Threading.Thread.Sleep(20);
+            Check(clock.Ticks==t,"pause freezes movie and audio clock");clock.Pause();
+            if(Environment.GetEnvironmentVariable("KVOICE_TEST_VIDEO")!="1")return;
+            var movie=new ScreenMovie{Encoder=ScreenMovie.FindEncoder(),Area=new Rectangle(0,0,321,181),
+                Destination=Path.GetFullPath(".build/test-screen.mp4")};
+            Check(movie.Encoder!=null,"local FFmpeg");
+            File.Delete(movie.Destination);
+            int frame=0;
+            movie.Run(g=>{
+                g.Clear(frame<10?System.Drawing.Color.Red:System.Drawing.Color.Blue);
+                if(++frame==10){movie.Clock.Pause();System.Threading.Thread.Sleep(150);movie.Clock.Pause();}
+                if(frame==20)movie.Stopping=true;
+            });
+            Check(frame==20 && new FileInfo(movie.Destination).Length>100,"20 synthetic frames in MP4");
+            string raw=Path.GetFullPath(".build/test-audio.pcm"),mixed=Path.GetFullPath(".build/test-mixed.mp4");
+            File.Delete(mixed);
+            try {
+                File.WriteAllBytes(raw,new byte[48000*2]);
+                string track=" -f s16le -ar 48000 -ac 1 -i \""+raw+"\"";
+                movie.Mux(movie.Destination,new[]{track,track},mixed);
+                Check(new FileInfo(mixed).Length>100,"two synthetic audio inputs mux into MP4");
+            }finally{File.Delete(raw);}
+        }
         static void RecordingTests() {
+            ScreenTests();
             var cue=new RecordingCue();
             var previousMic=new Microphone();
             var currentMic=new Microphone();
@@ -307,12 +365,24 @@ namespace Korovai {
                 var handle=helper.EnsureHandle();
                 int toggles=0;
                 int routed=99;
-                var combo=new Settings{Mods=7,Key=121,Smart=true,StyleKeys=new[]{0,7*256+119,7*256+120,0,0}};
+                var combo=new Settings{Mods=7,Key=121,Smart=true,StyleKeys=new[]{0,7*256+119,7*256+120,0,0},SnapKey=7*256+115,VideoKey=7*256+116};
                 using(var shortcut=new Shortcut(HwndSource.FromHwnd(handle),index=>{toggles++;routed=index;})) {
                     Check(shortcut.Bind(combo)==null && shortcut.Bind(new Settings{Mods=2,Key=86})!=null,"hotkey registration and Ctrl+V protection");
                     panel.Window.Hide();
                     for(int i=0;i<12;i++) SendMessage(handle,0x312,(IntPtr)(7*256+121),IntPtr.Zero);
                     Check(toggles==12 && routed==-1 && !combo.ForStyle(routed).Smart,"main combination always stays offline");
+                    SendMessage(handle,0x312,(IntPtr)combo.SnapKey,IntPtr.Zero);
+                    Check(routed==Shortcut.Snap,"screen capture shortcut");
+                    SendMessage(handle,0x312,(IntPtr)combo.VideoKey,IntPtr.Zero);
+                    Check(routed==Shortcut.Video,"screen recording shortcut");
+                    combo.VideoKey=combo.SnapKey;
+                    Check(shortcut.Bind(combo).Contains("Запись экрана"),"prevent recording and screenshot shortcut clash");
+                    combo.VideoKey=7*256+116;
+                    combo.VideoEnabled=false;
+                    Check(shortcut.Bind(combo)==null,"release the disabled recording key");
+                    routed=99; SendMessage(handle,0x312,(IntPtr)combo.VideoKey,IntPtr.Zero);
+                    Check(routed==99,"disabled capture cannot start");
+                    combo.VideoEnabled=true;
                     SendMessage(handle,0x312,(IntPtr)(7*256+119),IntPtr.Zero);
                     Check(routed==1 && combo.ForStyle(routed).Instruction().Contains("деловом"),"business shortcut");
                     combo.StyleKeys[1]=7*256+120;

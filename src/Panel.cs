@@ -41,6 +41,7 @@ namespace Korovai {
             Get<Grid>("Header").MouseLeftButtonDown += (s,e)=>{if(e.ButtonState==MouseButtonState.Pressed) Window.DragMove();};
             Get<Button>("Hide").Click += (s,e)=>Close();
             Get<Button>("BasicTab").Click += (s,e)=>Tab(false);
+            Get<Button>("ScreenTab").Click += (s,e)=>OpenTab("Screen");
             Get<Button>("AiTab").Click += (s,e)=>Tab(true);
             Get<Button>("AboutTab").Click+=(s,e)=>Tab(false,true);
             Get<Button>("TryMic").Click+=(s,e)=>{if(TryMic!=null)TryMic();};
@@ -58,6 +59,13 @@ namespace Korovai {
             var styleMods=new System.Collections.Generic.List<string>{"Не назначено"};
             foreach(string modifier in modList.Items)styleMods.Add(modifier);
             Get<ComboBox>("StyleMod").ItemsSource=styleMods;
+            foreach(var prefix in new[]{"Snap","Video"}) {
+                var mods=Get<ComboBox>(prefix+"Mod");
+                var key=Get<ComboBox>(prefix+"Key");
+                mods.ItemsSource=styleMods.ToArray();
+                key.ItemsSource=keys.ConvertAll(v=>Shortcut.Label(0,v));
+                mods.SelectionChanged+=(s,e)=>key.IsEnabled=mods.SelectedIndex>0;
+            }
             Get<ComboBox>("StyleKey").ItemsSource=keys.ConvertAll(v=>Shortcut.Label(0,v));
             Get<ComboBox>("StyleMod").SelectionChanged+=(s,e)=>{
                 Get<ComboBox>("StyleKey").IsEnabled=Get<ComboBox>("StyleMod").SelectedIndex>0;
@@ -167,6 +175,13 @@ namespace Korovai {
             Get<CheckBox>("AutoUpdate").IsChecked=Saved.AutoUpdate;
             Get<ComboBox>("Language").SelectedIndex=Array.IndexOf(languages,Saved.Language);
             Get<CheckBox>("Paste").IsChecked=Saved.Paste;
+            ShowKey("Snap",Saved.SnapKey);
+            ShowKey("Video",Saved.VideoKey);
+            Get<CheckBox>("SnapEnabled").IsChecked=Saved.SnapEnabled;
+            Get<CheckBox>("VideoEnabled").IsChecked=Saved.VideoEnabled;
+            Get<CheckBox>("CaptureMic").IsChecked=Saved.CaptureMic;
+            Get<CheckBox>("CaptureSound").IsChecked=Saved.CaptureSound;
+            Get<CheckBox>("ShowPointer").IsChecked=Saved.ShowPointer;
             Get<CheckBox>("Smart").IsChecked=Saved.Smart;
             names=(string[])Saved.Names.Clone();
             drafts=new string[names.Length];
@@ -235,7 +250,7 @@ namespace Korovai {
         internal void Library(bool recent) {OpenTab(recent?"History":"Words");}
         void OpenTab(string tab) {
             if(tab!="Basic" && preview!=null && TryMic!=null)TryMic();
-            foreach(var page in new[]{"Basic","Ai","About","History","Words"}) {
+            foreach(var page in new[]{"Basic","Ai","About","History","Words","Screen"}) {
                 bool on=page==tab;
                 Get<StackPanel>(page=="Ai"?"AI":page).Visibility=on?Visibility.Visible:Visibility.Collapsed;
                 Get<Border>(page+"Mark").BorderBrush=on?accent:Brushes.Transparent;
@@ -266,6 +281,12 @@ namespace Korovai {
                 Language=languages[Get<ComboBox>("Language").SelectedIndex],
                 AutoStart=Get<CheckBox>("AutoStart").IsChecked==true,
                 AutoUpdate=Get<CheckBox>("AutoUpdate").IsChecked==true,
+                SnapKey=ReadKey("Snap"),VideoKey=ReadKey("Video"),
+                SnapEnabled=Get<CheckBox>("SnapEnabled").IsChecked==true,
+                VideoEnabled=Get<CheckBox>("VideoEnabled").IsChecked==true,
+                CaptureMic=Get<CheckBox>("CaptureMic").IsChecked==true,
+                CaptureSound=Get<CheckBox>("CaptureSound").IsChecked==true,
+                ShowPointer=Get<CheckBox>("ShowPointer").IsChecked==true,
                 Paste=Get<CheckBox>("Paste").IsChecked==true,
                 Smart=Get<CheckBox>("Smart").IsChecked==true,
                 Style=selectedStyle,
@@ -281,6 +302,10 @@ namespace Korovai {
             for(int i=0;i<styleKeys.Length;i++)if(styleKeys[i]!=Saved.StyleKey(i))return true;
             for(int i=0;i<drafts.Length;i++)if(drafts[i].Trim()!=Saved.Prompt(i))return true;
             return next.Mods!=Saved.Mods || next.Key!=Saved.Key || next.Language!=Saved.Language ||
+                next.SnapKey!=Saved.SnapKey || next.VideoKey!=Saved.VideoKey ||
+                next.SnapEnabled!=Saved.SnapEnabled || next.VideoEnabled!=Saved.VideoEnabled ||
+                next.CaptureMic!=Saved.CaptureMic || next.CaptureSound!=Saved.CaptureSound ||
+                next.ShowPointer!=Saved.ShowPointer ||
                 next.AutoStart!=Saved.AutoStart || next.AutoUpdate!=Saved.AutoUpdate || next.Paste!=Saved.Paste ||
                 next.Smart!=Saved.Smart || next.Style!=Saved.Style || next.Provider!=Saved.Provider ||
                 next.Endpoint!=Saved.Endpoint || next.Model!=Saved.Model || Get<PasswordBox>("Secret").Password!=Saved.GetKey();

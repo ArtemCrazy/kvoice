@@ -174,19 +174,22 @@
    <Grid>
     <Border BorderThickness="0,0,0,1" BorderBrush="#C9C4B9"/>
     <StackPanel Orientation="Horizontal">
-     <Border Name="BasicMark" BorderThickness="0,0,0,3" Margin="0,0,18,0">
+     <Border Name="BasicMark" BorderThickness="0,0,0,3" Margin="0,0,11,0">
       <Button Name="BasicTab" Content="Диктовка" Style="{StaticResource TabLink}"/>
      </Border>
      <Border Name="AiMark" BorderThickness="0,0,0,3">
       <Button Name="AiTab" Content="Стили ИИ" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Name="WordsMark" BorderThickness="0,0,0,3" Margin="18,0,0,0">
+     <Border Name="ScreenMark" BorderThickness="0,0,0,3" Margin="11,0,0,0">
+      <Button Name="ScreenTab" Content="Экран" Style="{StaticResource TabLink}"/>
+     </Border>
+     <Border Name="WordsMark" BorderThickness="0,0,0,3" Margin="11,0,0,0">
       <Button Name="WordsTab" Content="Словарь" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Name="HistoryMark" BorderThickness="0,0,0,3" Margin="18,0,0,0">
+     <Border Name="HistoryMark" BorderThickness="0,0,0,3" Margin="11,0,0,0">
       <Button Name="HistoryTab" Content="История" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Name="AboutMark" BorderThickness="0,0,0,3" Margin="18,0,0,0">
+     <Border Name="AboutMark" BorderThickness="0,0,0,3" Margin="11,0,0,0">
       <Button Name="AboutTab" Content="Об авторе" Style="{StaticResource TabLink}"/>
      </Border>
     </StackPanel>
@@ -240,6 +243,32 @@
        <CheckBox Name="AutoUpdate" HorizontalAlignment="Right" AutomationProperties.Name="Проверять обновления"/>
       </Grid>
       <Button Name="CheckUpdate" HorizontalAlignment="Right" Margin="0,6,0,0" Style="{StaticResource TabLink}" FontSize="13" Padding="0,4" Foreground="#B32A1D" Content="Проверить обновления"/>
+     </StackPanel>
+     <StackPanel Name="Screen" Visibility="Collapsed" Margin="0,17,0,10">
+      <Grid><TextBlock Text="Снимок экрана" Style="{StaticResource label}"/><CheckBox Name="SnapEnabled" HorizontalAlignment="Right" AutomationProperties.Name="Включить снимки экрана"/></Grid>
+      <Grid Margin="0,8,0,6" IsEnabled="{Binding IsChecked,ElementName=SnapEnabled}">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <ComboBox Name="SnapMod" AutomationProperties.Name="Модификатор снимка"/>
+       <TextBlock Grid.Column="1" Text="+" VerticalAlignment="Center" Margin="12,0" FontSize="17"/>
+       <ComboBox Grid.Column="2" Name="SnapKey" AutomationProperties.Name="Клавиша снимка"/>
+      </Grid>
+      <TextBlock Text="Выделите область. Enter скопирует снимок, Ctrl + S сохранит PNG." Style="{StaticResource hint}" TextWrapping="Wrap"/>
+      <Border Margin="0,15" Height="1" Background="{StaticResource Line}"/>
+      <Grid><TextBlock Text="Запись экрана" Style="{StaticResource label}"/><CheckBox Name="VideoEnabled" HorizontalAlignment="Right" AutomationProperties.Name="Включить запись экрана"/></Grid>
+      <StackPanel IsEnabled="{Binding IsChecked,ElementName=VideoEnabled}">
+      <Grid Margin="0,8,0,6">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <ComboBox Name="VideoMod" AutomationProperties.Name="Модификатор видео"/>
+       <TextBlock Grid.Column="1" Text="+" VerticalAlignment="Center" Margin="12,0" FontSize="17"/>
+       <ComboBox Grid.Column="2" Name="VideoKey" AutomationProperties.Name="Клавиша видео"/>
+      </Grid>
+      <TextBlock Text="Выберите область и нажмите «Записать». Повторите сочетание для остановки. Видео сохраняется в «Видео» → k.voice." Style="{StaticResource hint}" TextWrapping="Wrap"/>
+      <Grid Margin="0,16,0,0"><TextBlock Text="Микрофон Windows по умолчанию" Style="{StaticResource label}"/><CheckBox Name="CaptureMic" HorizontalAlignment="Right" AutomationProperties.Name="Записывать микрофон"/></Grid>
+      <Grid Margin="0,12,0,0"><TextBlock Text="Звук компьютера" Style="{StaticResource label}"/><CheckBox Name="CaptureSound" HorizontalAlignment="Right" AutomationProperties.Name="Записывать звук компьютера"/></Grid>
+      <Grid Margin="0,12,0,0"><TextBlock Text="Показывать курсор и нажатия" Style="{StaticResource label}"/><CheckBox Name="ShowPointer" HorizontalAlignment="Right" AutomationProperties.Name="Показывать курсор и нажатия"/></Grid>
+      </StackPanel>
+      <Border Margin="0,15" Height="1" Background="{StaticResource Line}"/>
+      <TextBlock Text="Двойной щелчок выбирает весь монитор. Esc отменяет выбор. Включённые инструменты доступны в меню значка в трее." Style="{StaticResource hint}" TextWrapping="Wrap"/>
      </StackPanel>
      <StackPanel Name="AI" Visibility="Collapsed" Margin="0,14,0,0">
       <Grid>

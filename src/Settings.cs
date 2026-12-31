@@ -10,6 +10,9 @@ using System.Web.Script.Serialization;
 namespace Korovai {
     internal sealed class Settings {
         public int Mods = 1, Key = 81;
+        public int SnapKey=256+'S', VideoKey=256+'R';
+        public bool SnapEnabled=true, VideoEnabled=true;
+        public bool CaptureMic, CaptureSound, ShowPointer=true;
         internal bool AutoStart;
         public bool AutoUpdate = true;
         public bool Paste = true, Smart = false;

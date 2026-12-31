@@ -43,6 +43,7 @@ namespace Korovai {
             return ((mods&2)>0?"Ctrl + ":"") + ((mods&1)>0?"Alt + ":"") + ((mods&4)>0?"Shift + ":"") +
                 (vk==32?"Пробел":vk>=112?"F"+(vk-111):((char)vk).ToString());
         }
+        internal const int Snap=-4, Video=-3;
         const int EscapeId=3000;
         internal Action Cancel;
         bool escape;
@@ -54,14 +55,19 @@ namespace Korovai {
             escape=false;
         }
         internal static string RouteName(Settings config,int route) {
+            if(route==Snap)return "Снимок экрана";
+            if(route==Video)return "Запись экрана";
             if(route<0)return "Диктовка";
             return config.Names[route];
         }
         internal string Bind(Settings config) {
             var next=new Dictionary<int,int>();
-            for(int style=-1;style<(config.Smart?config.Count:0);style++){
-                int code=style<0?config.Mods*256+config.Key:config.StyleKey(style);
-                if(style>=0 && code==0)continue;
+            for(int style=Snap;style<(config.Smart?config.Count:0);style++){
+                if(style==-2)continue;
+                if((style==Snap && !config.SnapEnabled) || (style==Video && !config.VideoEnabled))continue;
+                int code=style==Snap?config.SnapKey:style==Video?config.VideoKey:
+                    style==-1?config.Mods*256+config.Key:config.StyleKey(style);
+                if(style!=-1 && code==0)continue;
                 int mods=code/256,key=code%256;
                 if(mods<1 || mods>7 || !Valid(key) || (key==86 && mods==2))
                     return "Выберите другое сочетание. Ctrl + V нужно для вставки.";
