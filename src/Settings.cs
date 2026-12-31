@@ -12,6 +12,9 @@ namespace Korovai {
         public int Mods = 1, Key = 81;
         public int SnapKey=256+'S', VideoKey=256+'R';
         public int LayoutKey=256+'G';
+        public int CaseKey=0;
+        public bool LayoutPause, LayoutLive, LayoutSound, LayoutLearn;
+        public string LayoutSnippets="";
         public bool AutoLayout=false;
         public string LayoutWords="", LayoutApps="";
         public bool SnapEnabled=true, VideoEnabled=true;

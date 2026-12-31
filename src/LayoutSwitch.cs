@@ -19,17 +19,75 @@ namespace Korovai {
         static readonly int ownPid=Process.GetCurrentProcess().Id;
         readonly Func<bool> available;
         readonly Action<string> hint;
-        bool working;
+        internal readonly LayoutLearning Learning=new LayoutLearning();
+        readonly DispatcherTimer debounce=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(75)};
+        readonly DispatcherTimer watch=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(300)};
+        readonly Dispatcher dispatcher=Dispatcher.CurrentDispatcher;
+        AutomationElement observed;
+        AutomationElement pending;
+        bool updating,working;
+        int lastId=-1;
+        int[] lastField;
+        int lastTick;
+        static bool AllowedProcess(IntPtr focus,Settings settings,bool auto=true) {
+            int pid;
+            GetWindowThreadProcessId(focus,out pid);
+            if(pid==ownPid || pid<=0)return false;
+            using(var process=Process.GetProcessById(pid)) {
+                string name=process.ProcessName;
+                if(LayoutRules.Listed("cmd,powershell,pwsh,WindowsTerminal,conhost,mintty,putty,1Password,KeePass,KeePassXC,Bitwarden",name,true)
+                    || LayoutRules.Listed(settings.LayoutApps,name,true))return false;
+                if(auto && LayoutRules.Listed("Code,devenv,rider64,idea64,pycharm64",name,true))return false;
+                return true;
+            }
+        }
+        // Observe change notifications on one editable field, never the keyboard stream.
+        async void WatchField() {
+            if(updating)return;
+            updating=true;
+            try {
+                await Task.Run(()=>{
+                    var cfg=config;
+                    var focus=Shortcut.Focus();
+                    AutomationElement next=null;
+                    try {
+                        if(cfg!=null && cfg.AutoLayout && cfg.LayoutLive && focus!=IntPtr.Zero &&
+                           AllowedProcess(focus,cfg) && !PuntoActive()) {
+                            var el=AutomationElement.FocusedElement;
+                            if(Editable(el))next=el;
+                        }
+                        if(next!=null && observed!=null && Automation.Compare(next,observed))return;
+                    } catch(Exception) {next=null;}
+                    if(observed!=null) {
+                        try {Automation.RemoveAutomationEventHandler(TextPattern.TextChangedEvent,observed,Changed);} catch(Exception){}
+                        observed=null;
+                    }
+                    if(next==null || cfg!=config)return;
+                    Automation.AddAutomationEventHandler(TextPattern.TextChangedEvent,next,TreeScope.Element,Changed);
+                    observed=next;
+                });
+            } catch(Exception){} finally {updating=false;}
+        }
+        void Changed(object sender,AutomationEventArgs args) {
+            var el=sender as AutomationElement;
+            dispatcher.BeginInvoke(new Action(()=>{
+                if(el==null || config==null || !config.AutoLayout || !config.LayoutLive || working)return;
+                pending=el;debounce.Stop();debounce.Start();
+            }));
+        }
         IntPtr spaceWindow,spaceFocus;
         volatile Settings config;
         internal LayoutSwitch(Func<bool> ready,Action<string> show) {
             available=ready;hint=show;
+            watch.Tick+=(s,e)=>WatchField();
+            debounce.Tick+=(s,e)=>{debounce.Stop();Run(true,false,pending);pending=null;};
             timer.Tick+=(s,e)=>{
                 if(Shortcut.SpaceDown) {
                     if(spaceWindow==IntPtr.Zero && !Shortcut.Pressed()) {
                         spaceWindow=Shortcut.GetForegroundWindow();spaceFocus=Shortcut.Focus();
                     }
                 } else if(spaceWindow!=IntPtr.Zero) {
+                    debounce.Stop();pending=null;
                     if(Shortcut.SameEditor(spaceWindow,spaceFocus))Run(true);
                     spaceWindow=IntPtr.Zero;
                 }
@@ -37,6 +95,9 @@ namespace Korovai {
         }
         internal void Configure(Settings settings) {
             config=settings;spaceWindow=IntPtr.Zero;
+            debounce.Stop();pending=null;
+            watch.IsEnabled=settings!=null && settings.AutoLayout && settings.LayoutLive;
+            if(watch.IsEnabled || observed!=null)WatchField();
             timer.IsEnabled=settings!=null && settings.AutoLayout;
         }
         internal static bool PuntoActive() {
@@ -49,7 +110,7 @@ namespace Korovai {
             if(!GetLastInputInfo(ref input))throw new InvalidOperationException();
             return input.tick;
         }
-        internal async void Run(bool auto) {
+        internal async void Run(bool auto,bool changeCase=false,AutomationElement changed=null) {
             if(working || !available() || config==null)return;
             var settings=config;
             var window=Shortcut.GetForegroundWindow();
@@ -58,7 +119,7 @@ namespace Korovai {
             try {
                 if(!auto)for(int n=0;n<75 && Shortcut.Pressed();n++)await Task.Delay(16);
                 if(Shortcut.Pressed() || !available() || !Shortcut.SameEditor(window,focus))return;
-                string reason=await Task.Run(()=>Replace(window,focus,auto,settings));
+                string reason=await Task.Run(()=>Replace(window,focus,auto,settings,changeCase,changed));
                 if(!auto && reason!=null && available())hint(reason);
             } catch(Exception) {if(!auto && available())hint(Unsupported);}
             finally {working=false;}
@@ -70,21 +131,16 @@ namespace Korovai {
             object value;
             return !el.TryGetCurrentPattern(ValuePattern.Pattern,out value) || !((ValuePattern)value).Current.IsReadOnly;
         }
-        string Replace(IntPtr window,IntPtr focus,bool auto,Settings settings) {
+        string Replace(IntPtr window,IntPtr focus,bool auto,Settings settings,bool changeCase,AutomationElement changed) {
             var elapsed=Stopwatch.StartNew();
             uint stamp=Stamp();
-            int pid;
-            GetWindowThreadProcessId(focus,out pid);
-            using(var process=Process.GetProcessById(pid)) {
-                if(pid==ownPid)return Unsupported;
-                if(LayoutRules.Listed("cmd,powershell,pwsh,WindowsTerminal,conhost,mintty,putty,1Password,KeePass,KeePassXC,Bitwarden",process.ProcessName,true)
-                    || LayoutRules.Listed(settings.LayoutApps,process.ProcessName,true))return "Приложение в исключениях";
-            }
+            if(!AllowedProcess(focus,settings,auto))return "Приложение в исключениях";
             if(auto && PuntoActive())return null;
             if(!Shortcut.SameEditor(window,focus))return Moved;
             var el=AutomationElement.FocusedElement;
             object pattern;
             if(!Editable(el) || !el.TryGetCurrentPattern(TextPattern.Pattern,out pattern))return Unsupported;
+            if(changed!=null && !Automation.Compare(el,changed))return null;
             var editor=(TextPattern)pattern;
             var ranges=editor.GetSelection();
             if(ranges.Length!=1)return Unsupported;
@@ -98,8 +154,16 @@ namespace Korovai {
             var readOnly=range.GetAttributeValue(TextPattern.IsReadOnlyAttribute);
             if(!(readOnly is bool) || (bool)readOnly)return Unsupported;
             string text=range.GetText(selection?4097:65);
-            int length;bool russian;
-            string replacement=LayoutRules.Plan(text,selection,auto,settings.LayoutWords,out length,out russian);
+            int length;bool russian,switchLanguage;
+            bool live=changed!=null;
+            if(live) {
+                var following=original.Clone();
+                following.MoveEndpointByUnit(end,TextUnit.Character,1);
+                if(!string.IsNullOrWhiteSpace(following.GetText(2)))return null;
+            }
+            string replacement=LayoutRules.Plan(text,selection,auto,live,changeCase,settings.LayoutWords,
+                auto?LayoutRules.Snippets(settings.LayoutSnippets):null,settings.LayoutLearn?Learning:null,
+                out length,out russian,out switchLanguage);
             if(replacement==null)return "Выделите текст или поставьте курсор после слова";
             if(!selection) {
                 range.MoveEndpointByRange(start,original,end);
@@ -124,6 +188,20 @@ namespace Korovai {
                 if(!sent)return Unsupported;
             } finally {
                 if(!sent && !selection && same() && editor.GetSelection()[0].Compare(range))original.Select();
+            }
+            if(settings.LayoutSound)System.Media.SystemSounds.Asterisk.Play();
+            if(!switchLanguage)return null;
+            if(settings.LayoutLearn && !selection) {
+                var fieldId=el.GetRuntimeId();
+                string word=(auto?replacement:expected).TrimEnd(' ','.',',','!','?',':',';');
+                if(auto) {
+                    lastId=LayoutDictionary.Id(word);lastField=fieldId;lastTick=Environment.TickCount;
+                } else if(lastId>=0 && (uint)(Environment.TickCount-lastTick)<30000 &&
+                    lastField!=null && fieldId!=null && System.Linq.Enumerable.SequenceEqual(lastField,fieldId)) {
+                    for(int n=3;n<=word.Length;n++)
+                        if(LayoutDictionary.Id(word.Substring(0,n))==lastId){Learning.Remember(lastId);break;}
+                    lastId=-1;
+                }
             }
             if(Shortcut.SameEditor(window,focus)) {
                 var layouts=new IntPtr[GetKeyboardLayoutList(0,null)];

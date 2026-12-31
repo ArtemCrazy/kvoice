@@ -194,6 +194,9 @@ namespace Korovai {
             if(keyError!=null) {
                 warning=keyError;
                 int snap=settings.SnapKey, video=settings.VideoKey, layoutKey=settings.LayoutKey;
+                int caseKey=settings.CaseKey;
+                bool pause=settings.LayoutPause;
+                settings.CaseKey=0;settings.LayoutPause=false;
                 settings.SnapKey=settings.VideoKey=settings.LayoutKey=0;
                 if(shortcut.Bind(settings)==null) {
                     settings.SnapKey=snap;
@@ -202,10 +205,18 @@ namespace Korovai {
                     if(shortcut.Bind(settings)!=null)settings.VideoKey=0;
                     settings.LayoutKey=layoutKey;
                     if(shortcut.Bind(settings)!=null)settings.LayoutKey=0;
+                    settings.CaseKey=caseKey;
+                    if(shortcut.Bind(settings)!=null)settings.CaseKey=0;
+                    settings.LayoutPause=pause;
+                    if(shortcut.Bind(settings)!=null)settings.LayoutPause=false;
                 } else if(settings.Smart)shortcut.Bind(settings.ForStyle(-1));
             }
             layout=new LayoutSwitch(()=>!exiting && !busy && !screen.Active,message=>indicator.Message(message,true));
             layout.Configure(settings);
+            panel.Get<Button>("ResetLearning").Click+=(s,e)=>{
+                try {layout.Learning.Reset();panel.Status("Исключения после отмены сброшены.");}
+                catch(Exception){panel.Status("Не удалось сбросить обучение.");}
+            };
             panel.TryMic=()=>Toggle(-2);
             panel.Get<Button>("OpenVideos").Click+=(s,e)=>screen.OpenFolder();
             panel.Apply=Apply;
@@ -336,7 +347,7 @@ namespace Korovai {
         }
         LayoutSwitch layout;
         void HandleShortcut(int style) {
-            if(style==Shortcut.Switch){layout.Run(false);return;}
+            if(style==Shortcut.Switch || style==Shortcut.Pause || style==Shortcut.Case){layout.Run(false,style==Shortcut.Case);return;}
             if(style!=Shortcut.Snap && style!=Shortcut.Video){Toggle(style);return;}
             OpenScreen(style==Shortcut.Video,false);
         }

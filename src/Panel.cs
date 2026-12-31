@@ -63,7 +63,7 @@ namespace Korovai {
             var styleMods=new System.Collections.Generic.List<string>{"Не назначено"};
             foreach(string modifier in modList.Items)styleMods.Add(modifier);
             Get<ComboBox>("StyleMod").ItemsSource=styleMods;
-            foreach(var prefix in new[]{"Snap","Video","Switch"}) {
+            foreach(var prefix in new[]{"Snap","Video","Switch","Case"}) {
                 var mods=Get<ComboBox>(prefix+"Mod");
                 var key=Get<ComboBox>(prefix+"Key");
                 mods.ItemsSource=styleMods.ToArray();
@@ -181,6 +181,12 @@ namespace Korovai {
             Get<CheckBox>("Paste").IsChecked=Saved.Paste;
             ShowKey("Snap",Saved.SnapKey);
             ShowKey("Switch",Saved.LayoutKey);
+            ShowKey("Case",Saved.CaseKey);
+            Get<CheckBox>("LayoutPause").IsChecked=Saved.LayoutPause;
+            Get<CheckBox>("LayoutLive").IsChecked=Saved.LayoutLive;
+            Get<CheckBox>("LayoutSound").IsChecked=Saved.LayoutSound;
+            Get<CheckBox>("LayoutLearn").IsChecked=Saved.LayoutLearn;
+            Get<TextBox>("LayoutSnippets").Text=Saved.LayoutSnippets??"";
             Get<CheckBox>("AutoLayout").IsChecked=Saved.AutoLayout;
             Get<TextBox>("LayoutWords").Text=Saved.LayoutWords??"";
             Get<TextBox>("LayoutApps").Text=Saved.LayoutApps??"";
@@ -280,7 +286,7 @@ namespace Korovai {
             Get<Grid>("ModuleIcon").Visibility=voice || main=="Screen" || main=="Video" || main=="Switch"?Visibility.Visible:Visibility.Collapsed;
             if(main=="Switch")Get<TextBlock>("LayoutHint").Text=LayoutSwitch.PuntoActive()
                 ?"Пока работает Punto Switcher, доступна только ручная замена."
-                :"После пробела исправляем только знакомые слова. Например, ghbdtn → привет.";
+                :"После пробела исправляем раскладку и раскрываем сокращения.";
             foreach(var name in new[]{"Voice","Screen","Video","Switch"})
                 Get<System.Windows.Shapes.Path>(name+"Symbol").Visibility=name==main?Visibility.Visible:Visibility.Collapsed;
             if(tab=="History")ShowHistory();
@@ -310,6 +316,11 @@ namespace Korovai {
                 AutoUpdate=Get<CheckBox>("AutoUpdate").IsChecked==true,
                 SnapKey=ReadKey("Snap"),VideoKey=ReadKey("Video"),
                 LayoutKey=ReadKey("Switch"),AutoLayout=Get<CheckBox>("AutoLayout").IsChecked==true,
+                CaseKey=ReadKey("Case"),LayoutPause=Get<CheckBox>("LayoutPause").IsChecked==true,
+                LayoutLive=Get<CheckBox>("LayoutLive").IsChecked==true,
+                LayoutLearn=Get<CheckBox>("LayoutLearn").IsChecked==true,
+                LayoutSound=Get<CheckBox>("LayoutSound").IsChecked==true,
+                LayoutSnippets=Get<TextBox>("LayoutSnippets").Text,
                 LayoutWords=Get<TextBox>("LayoutWords").Text,LayoutApps=Get<TextBox>("LayoutApps").Text,
                 SnapEnabled=Get<CheckBox>("SnapEnabled").IsChecked==true,
                 VideoEnabled=Get<CheckBox>("VideoEnabled").IsChecked==true,
@@ -333,6 +344,9 @@ namespace Korovai {
             return next.Mods!=Saved.Mods || next.Key!=Saved.Key || next.Language!=Saved.Language ||
                 next.SnapKey!=Saved.SnapKey || next.VideoKey!=Saved.VideoKey ||
                 next.LayoutKey!=Saved.LayoutKey || next.AutoLayout!=Saved.AutoLayout ||
+                next.CaseKey!=Saved.CaseKey || next.LayoutPause!=Saved.LayoutPause ||
+                next.LayoutLive!=Saved.LayoutLive || next.LayoutLearn!=Saved.LayoutLearn ||
+                next.LayoutSound!=Saved.LayoutSound || next.LayoutSnippets!=Saved.LayoutSnippets ||
                 next.LayoutWords!=Saved.LayoutWords || next.LayoutApps!=Saved.LayoutApps ||
                 next.SnapEnabled!=Saved.SnapEnabled || next.VideoEnabled!=Saved.VideoEnabled ||
                 next.CaptureMic!=Saved.CaptureMic || next.CaptureSound!=Saved.CaptureSound ||
@@ -391,6 +405,8 @@ namespace Korovai {
         }
         void Save() {
             var next=ReadFields();
+            try {LayoutRules.Snippets(next.LayoutSnippets);}
+            catch(ArgumentException ex){OpenTab("Switch");Get<Expander>("SnippetsBox").IsExpanded=true;Status(ex.Message);return;}
             if(!ValidateTools(next))return;
             string secret=Get<PasswordBox>("Secret").Password;
             if(next.Mods==2 && next.Key==86) {

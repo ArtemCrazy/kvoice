@@ -132,6 +132,20 @@ namespace Korovai {
             Check(LayoutRules.Plan("one Руддщ ",false,true,"",out length,out russian)=="Hello " && !russian && length==6,"EN after space");
             Check(LayoutRules.Plan("one ghbdtn ",false,true,"",out length,out russian)=="привет " && length==7 && russian,"RU after space");
             Check(LayoutRules.Plan("one привет ",false,false,"",out length,out russian)=="ghbdtn ","manual reversal");
+            bool language;
+            var shortcuts=LayoutRules.Snippets("дд = Добрый день!\nmeet = Встреча в 10:00");
+            Check(LayoutRules.Plan("ДД ",false,true,false,false,"",shortcuts,null,out length,out russian,out language)=="Добрый день! " && !language,"expand snippet without changing language");
+            bool duplicate=false;
+            try {LayoutRules.Snippets("аа = один\nАА = два");}catch(ArgumentException){duplicate=true;}
+            Check(duplicate,"reject duplicate shortcuts");
+            Check(LayoutRules.Plan("ghbd",false,true,true,false,"",null,null,out length,out russian,out language)=="прив" && language && russian,"live switch on unambiguous prefix");
+            Check(LayoutRules.Plan("ghbd",false,true,true,false,"привет",null,null,out length,out russian,out language)==null &&
+                LayoutRules.Plan("ghbd",false,true,true,false,"",LayoutRules.Snippets("ghbdtn = test"),null,out length,out russian,out language)==null,"respect exceptions and snippet prefixes");
+            Check(LayoutRules.Plan("рудд",false,true,true,false,"",null,null,out length,out russian,out language)=="hell" && !russian,"live English");
+            Check(LayoutRules.Plan("ljrevtynfw bz ",false,true,"",out length,out russian)==null,"skip broken word");
+            Check(LayoutRules.Plan("ljrevtynfwbz! ",false,true,"",out length,out russian)=="документация! ","extended dictionary with punctuation");
+            Check(LayoutRules.Case("пример")=="Пример" && LayoutRules.Case("Пример")=="ПРИМЕР" &&
+                LayoutRules.Case("HELLO")=="hello","three case modes");
             foreach(var sample in new[]{"ghbdtn","HELLO ","hello ","ghbdtn.com ","a@ghbdtn ","ghbdtn1 ","gHbdtn ","xyz "})
                 Check(LayoutRules.Plan(sample,false,true,"",out length,out russian)==null,"conservative auto layout "+sample);
             Check(LayoutRules.Plan("ghbdtn ",false,true,"Test, Привет",out length,out russian)==null &&
@@ -479,6 +493,10 @@ namespace Korovai {
                     Check(toggles==12 && routed==-1 && !combo.ForStyle(routed).Smart,"main combination always stays offline");
                     SendMessage(handle,0x312,(IntPtr)combo.LayoutKey,IntPtr.Zero);
                     Check(routed==Shortcut.Switch,"layout shortcut independent of dictation");
+                    combo.CaseKey=7*256+118;
+                    Check(shortcut.Bind(combo)==null,"register case command");
+                    SendMessage(handle,0x312,(IntPtr)combo.CaseKey,IntPtr.Zero);
+                    Check(routed==Shortcut.Case && Shortcut.Label(0,19)=="Pause","route case command and Pause label");
                     combo.LayoutKey=combo.SnapKey;
                     Check(shortcut.Bind(combo).Contains("Раскладка"),"reject duplicate layout and screenshot shortcuts");
                     combo.LayoutKey=7*256+117;

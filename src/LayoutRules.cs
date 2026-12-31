@@ -6,13 +6,11 @@ using System.Reflection;
 namespace Korovai {
     internal static class LayoutRules {
         static readonly string en,ru;
-        static readonly HashSet<string> known;
         static LayoutRules() {
             using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("layout.txt"))) {
                 en=reader.ReadLine();
                 ru=reader.ReadLine();
                 if(en.Length!=ru.Length)throw new InvalidDataException();
-                known=new HashSet<string>(reader.ReadToEnd().Split((char[])null,StringSplitOptions.RemoveEmptyEntries));
             }
         }
         internal static bool Listed(string list,string name,bool app=false) {
@@ -44,26 +42,76 @@ namespace Korovai {
             }
             return new string(result);
         }
-        // Only look at the token immediately before the caret. Never guess a partial prefix.
+        internal static Dictionary<string,string> Snippets(string source) {
+            var result=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            foreach(string line in (source??"").Split('\n')) {
+                if(string.IsNullOrWhiteSpace(line))continue;
+                int eq=line.IndexOf('=');
+                if(eq<1)throw new ArgumentException("Укажите сокращение и замену через знак =");
+                string key=line.Substring(0,eq).Trim(),value=line.Substring(eq+1).Trim();
+                if(key.Length<2 || key.Length>32 || value.Length==0 || value.Length>240 ||
+                    result.ContainsKey(key) || value.IndexOfAny(new[]{'\t','\r','\n'})>=0)
+                    throw new ArgumentException("Проверьте длину и повторы сокращений.");
+                foreach(char c in key)if(!char.IsLetterOrDigit(c) && c!='_' && c!=';')
+                    throw new ArgumentException("В сокращении допустимы буквы, цифры, _ и ;");
+                result.Add(key,value);
+            }
+            return result;
+        }
+        internal static string Case(string word) {
+            string lower=word.ToLowerInvariant();
+            if(word==word.ToUpperInvariant())return lower;
+            if(word!=lower)return word.ToUpperInvariant();
+            var letters=word.ToCharArray();
+            for(int i=0;i<letters.Length;i++)if(char.IsLetter(letters[i])) {
+                letters[i]=char.ToUpperInvariant(letters[i]);break;
+            }
+            return new string(letters);
+        }
         internal static string Plan(string text,bool selection,bool auto,string exceptions,out int length,out bool russian) {
-            length=0;russian=false;
-            if(string.IsNullOrWhiteSpace(text) || text.Length>4096 || (auto && (selection || !text.EndsWith(" "))))return null;
-            if(selection) {length=text.Length;return Convert(text,out russian);}
+            bool switchLanguage;
+            return Plan(text,selection,auto,false,false,exceptions,null,null,out length,out russian,out switchLanguage);
+        }
+        internal static string Plan(string text,bool selection,bool auto,bool live,bool changeCase,string exceptions,
+            Dictionary<string,string> snippets,LayoutLearning learned,out int length,out bool russian,out bool switchLanguage) {
+            length=0;russian=false;switchLanguage=false;
+            if(string.IsNullOrWhiteSpace(text) || text.Length>4096 || (auto && (selection || (live?text.EndsWith(" "):!text.EndsWith(" ")))))return null;
+            if(selection) {
+                length=text.Length;switchLanguage=!changeCase;
+                return changeCase?Case(text):Convert(text,out russian);
+            }
             int end=text.Length;
             while(end>0 && (text[end-1]==' ' || text[end-1]=='\t'))end--;
             int start=end;
             while(start>0 && !char.IsWhiteSpace(text[start-1]))start--;
             if(start==end || end-start>48 || start==0 && text.Length>=64)return null;
             string word=text.Substring(start,end-start);
+            length=text.Length-start;
+            if(changeCase)return Case(word)+text.Substring(end);
+            string expansion;
+            if(auto && !live && snippets!=null && snippets.TryGetValue(word,out expansion))
+                return Listed(exceptions,word)?null:expansion+text.Substring(end);
+            if(!live && ".,!?:;".IndexOf(text[end-1])>=0) {
+                end--; word=text.Substring(start,end-start);
+            }
             string next=Convert(word,out russian);
             if(next==null)return null;
             if(auto) {
-                if(word.Length<3 || known.Contains(word.ToLowerInvariant()) || !known.Contains(next.ToLowerInvariant()) ||
-                    Listed(exceptions,word) || Listed(exceptions,next))return null;
+                if(word.Length<(live?4:3) || (live && word.Length>8))return null;
                 for(int i=0;i<word.Length;i++)
                     if(!char.IsLetter(word[i]) || (i>0 && char.IsUpper(word[i])))return null;
+                int id;
+                if((LayoutDictionary.Lookup(next,out id)&(live?4:2))==0 ||
+                    (LayoutDictionary.Lookup(word,out id)&1)!=0 || Listed(exceptions,word) || Listed(exceptions,next) ||
+                    (learned!=null && learned.Suppress(next)))return null;
+                if(live) {
+                    foreach(string token in (exceptions??"").Split(',', ';',' ','\r','\n','\t'))
+                        if(token.StartsWith(word,StringComparison.OrdinalIgnoreCase) || token.StartsWith(next,StringComparison.OrdinalIgnoreCase))return null;
+                    if(snippets!=null)foreach(string key in snippets.Keys)
+                        if(key.StartsWith(word,StringComparison.OrdinalIgnoreCase))return null;
+                }
             }
-            length=text.Length-start;
+            switchLanguage=true;
             return next+text.Substring(end);
         }
     }

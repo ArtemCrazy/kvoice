@@ -1,3 +1,4 @@
+#import "LayoutDictionary.h"
 // Only request the current selection or a bounded range preceding the caret.
 static BOOL layoutListed(NSString *list,NSString *word,BOOL app) {
     NSCharacterSet *separators=[NSCharacterSet characterSetWithCharactersInString:app?@",;\r\n":@",; \t\r\n"];
@@ -8,16 +9,19 @@ static BOOL layoutListed(NSString *list,NSString *word,BOOL app) {
     }
     return NO;
 }
-static NSString *layoutPlan(NSString *text,BOOL selection,BOOL automatic,NSString *exceptions,NSUInteger *size,BOOL *ru) {
+static NSString *planLayout(NSString *text,BOOL selection,LayoutMode mode,NSDictionary *config,NSUInteger *size,BOOL *ru,BOOL *switchLanguage) {
+    BOOL live=mode==LayoutLive,automatic=live || mode==LayoutSpace;
+    *switchLanguage=NO;
+    NSString *exceptions=config[@"layoutWords"]?:@"";
+    NSDictionary *shortcuts=automatic?layoutShortcuts(config[@"layoutSnippets"]):nil;
     static NSArray *table;
-    static NSSet *dictionary;
+
     if(!table) {
         NSString *path=[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"layout.txt"];
         NSString *data=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
         table=[[data stringByReplacingOccurrencesOfString:@"\r" withString:@""] componentsSeparatedByString:@"\n"];
-        if(table.count>=3)dictionary=[NSSet setWithArray:[table[2] componentsSeparatedByString:@" "]];
     }
-    if(!dictionary || !text.length || text.length>4096 || (automatic && (selection || ![text hasSuffix:@" "])))return nil;
+    if(table.count<2 || !text.length || text.length>4096 || (automatic && (selection || live==[text hasSuffix:@" "])))return nil;
     NSUInteger end=text.length,start=0;
     NSCharacterSet *space=[NSCharacterSet whitespaceAndNewlineCharacterSet];
     if(!selection) {
@@ -27,6 +31,14 @@ static NSString *layoutPlan(NSString *text,BOOL selection,BOOL automatic,NSStrin
         if(start==end || end-start>48 || (!start && text.length>=64))return nil;
     }
     NSString *word=[text substringWithRange:NSMakeRange(start,end-start)];
+    *size=text.length-start;
+    if(mode==LayoutCase)return [layoutCase(word) stringByAppendingString:[text substringFromIndex:end]];
+    if(mode==LayoutSpace && shortcuts[word.lowercaseString])
+        return layoutListed(exceptions,word,NO)?nil:[shortcuts[word.lowercaseString] stringByAppendingString:[text substringFromIndex:end]];
+    if(!live && !selection && [@".,!?:;" rangeOfString:[word substringFromIndex:word.length-1]].location!=NSNotFound) {
+        word=[word substringToIndex:word.length-1];end--;
+    }
+    if(live && (word.length<4 || word.length>8))return nil;
     NSCharacterSet *upper=[NSCharacterSet uppercaseLetterCharacterSet];
     NSCharacterSet *alpha=[NSCharacterSet letterCharacterSet];
     int balance=0;
@@ -50,14 +62,30 @@ static NSString *layoutPlan(NSString *text,BOOL selection,BOOL automatic,NSStrin
         }
         [output appendString:key];
     }
-    if(automatic && (word.length<3 || [dictionary containsObject:word.lowercaseString] ||
-       ![dictionary containsObject:output.lowercaseString] || layoutListed(exceptions,word,NO) ||
-       layoutListed(exceptions,output,NO)))return nil;
-    *size=text.length-start;
+    if(automatic && (word.length<3 || (layoutFlags(word,NULL)&1) || !(layoutFlags(output,NULL)&(live?4:2)) ||
+        layoutListed(exceptions,word,NO) || layoutListed(exceptions,output,NO) ||
+        ([config[@"layoutLearn"] boolValue] && layoutSuppressed(output))))return nil;
+    if(live) {
+        NSCharacterSet *split=[NSCharacterSet characterSetWithCharactersInString:@",; \r\n\t"];
+        for(NSString *s in [exceptions.lowercaseString componentsSeparatedByCharactersInSet:split])
+            if([s hasPrefix:word.lowercaseString] || [s hasPrefix:output.lowercaseString])return nil;
+        for(NSString *key in shortcuts)if([key hasPrefix:word.lowercaseString])return nil;
+    }
+    *switchLanguage=YES;
     return [output stringByAppendingString:[text substringFromIndex:end]];
 }
+static NSString *layoutPlan(NSString *text,BOOL selection,BOOL automatic,NSString *exceptions,NSUInteger *size,BOOL *ru) {
+    BOOL change;
+    return planLayout(text,selection,automatic?LayoutSpace:LayoutManual,@{@"layoutWords":exceptions},size,ru,&change);
+}
 static BOOL testLayout(void) {
-    NSUInteger n;BOOL ru;
+    NSUInteger n;BOOL ru,change;
+    if(![planLayout(@"ghbd",NO,LayoutLive,@{},&n,&ru,&change) isEqualToString:@"прив"] || !change || !ru ||
+       ![planLayout(@"рудд",NO,LayoutLive,@{},&n,&ru,&change) isEqualToString:@"hell"] || ru ||
+       ![planLayout(@"дд ",NO,LayoutSpace,@{@"layoutSnippets":@"дд = Добрый день!"},&n,&ru,&change) isEqualToString:@"Добрый день! "] || change ||
+       ![layoutCase(@"пример") isEqualToString:@"Пример"] || ![layoutCase(@"Hello") isEqualToString:@"HELLO"] ||
+       ![layoutCase(@"ТЕСТ") isEqualToString:@"тест"] || layoutShortcuts(@"аа = а\nАА = б") ||
+       ![layoutPlan(@"ljrevtynfwbz! ",NO,YES,@"",&n,&ru) isEqualToString:@"документация! "])return NO;
     return [layoutPlan(@"Ghbdtn vbh!",YES,NO,@"",&n,&ru) isEqualToString:@"Привет мир!"] && ru &&
            [layoutPlan(@"one Руддщ ",NO,YES,@"",&n,&ru) isEqualToString:@"Hello "] && !ru && n==6 &&
            [layoutPlan(@"one ghbdtn ",NO,YES,@"",&n,&ru) isEqualToString:@"привет "] && ru && n==7 &&
@@ -104,20 +132,21 @@ static BOOL hasPunto(void) {
         if([p.localizedName.lowercaseString hasPrefix:@"punto"] || [p.bundleIdentifier.lowercaseString containsString:@"puntoswitcher"])return YES;
     return NO;
 }
-static NSString *replaceLayout(NSDictionary *config,int pid,BOOL automatic) {
+static NSString *replaceLayout(NSDictionary *config,int pid,LayoutMode mode,id changed) {
+    BOOL automatic=mode==LayoutSpace || mode==LayoutLive;
     NSRunningApplication *front=[[NSWorkspace sharedWorkspace] frontmostApplication];
     if(pid<=0 || front.processIdentifier!=pid || pid==getpid())return nil;
     if(!AXIsProcessTrusted())return @"Разрешите доступ в «Универсальном доступе» macOS.";
     if(layoutListed(@"Terminal,Терминал,iTerm2,1Password,Bitwarden,KeePassXC",front.localizedName,YES) ||
        layoutListed(config[@"layoutApps"],front.localizedName,YES) ||
        layoutListed(config[@"layoutApps"],front.bundleIdentifier,YES))return @"Приложение в исключениях";
-    if(automatic && hasPunto())return nil;
+    if(automatic && (hasPunto() || layoutListed(@"Code,Xcode,IntelliJ IDEA,PyCharm",front.localizedName,YES)))return nil;
     NSString *unsupported=@"В этом поле нельзя изменить раскладку";
     __attribute__((objc_precise_lifetime)) id app=CFBridgingRelease(AXUIElementCreateApplication(pid));
     AXUIElementRef target=(__bridge AXUIElementRef)app;
     AXUIElementSetMessagingTimeout(target,0.15);
     __attribute__((objc_precise_lifetime)) id element=layoutAttribute(target,kAXFocusedUIElementAttribute);
-    if(!element)return unsupported;
+    if(!element || (changed && ![element isEqual:changed]))return unsupported;
     AXUIElementRef editor=(__bridge AXUIElementRef)element;
     AXUIElementSetMessagingTimeout(editor,0.15);
     NSString *role=layoutAttribute(editor,kAXRoleAttribute);
@@ -133,8 +162,12 @@ static NSString *replaceLayout(NSDictionary *config,int pid,BOOL automatic) {
         range.location-=range.length;
     }
     NSString *text=layoutRead(editor,range);
-    NSUInteger length;BOOL ru;
-    NSString *output=layoutPlan(text,original.length>0,automatic,config[@"layoutWords"],&length,&ru);
+    if(mode==LayoutLive) {
+        NSString *tail=layoutRead(editor,CFRangeMake(original.location,1));
+        if([tail stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].length)return nil;
+    }
+    NSUInteger length;BOOL ru,change;
+    NSString *output=planLayout(text,original.length>0,mode,config,&length,&ru,&change);
     if(!output || text.length!=range.length)return @"Выделите текст или поставьте курсор после слова";
     range.location+=range.length-length;range.length=length;
     BOOL (^stable)(CFRange)=^BOOL(CFRange expected) {
@@ -149,6 +182,10 @@ static NSString *replaceLayout(NSDictionary *config,int pid,BOOL automatic) {
         if(!original.length && stable(range))setLayoutRange(editor,original);
         return unsupported;
     }
+    if([config[@"layoutSound"] boolValue])NSBeep();
+    if(!change)return nil;
+    if(!original.length && [config[@"layoutLearn"] boolValue])
+        learnLayout(automatic?output:[text substringFromIndex:text.length-length],automatic,pid,editor);
     if([[[NSWorkspace sharedWorkspace] frontmostApplication] processIdentifier]==pid)selectLayout(ru);
     return nil;
 }

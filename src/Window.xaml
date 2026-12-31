@@ -245,14 +245,45 @@
       </Grid>
       <TextBlock Text="Выделите текст или поставьте курсор после слова и нажмите сочетание. Например, ghbdtn → привет." Style="{StaticResource hint}" TextWrapping="Wrap"/>
       <Border Margin="0,14" Height="1" Background="{StaticResource Line}"/>
-      <Grid><TextBlock Text="Исправлять после пробела" Style="{StaticResource label}"/><CheckBox Name="AutoLayout" HorizontalAlignment="Right" AutomationProperties.Name="Исправлять после пробела"/></Grid>
+      <Grid><TextBlock Text="Автоисправление" Style="{StaticResource label}"/><CheckBox Name="AutoLayout" HorizontalAlignment="Right" AutomationProperties.Name="Автоисправление"/></Grid>
       <TextBlock Name="LayoutHint" Style="{StaticResource hint}" TextWrapping="Wrap" Margin="0,5,0,14"/>
+      <StackPanel IsEnabled="{Binding IsChecked,ElementName=AutoLayout}">
+       <Grid><TextBlock Text="Переключать прямо при наборе" Style="{StaticResource label}"/><CheckBox Name="LayoutLive" HorizontalAlignment="Right" AutomationProperties.Name="Переключать при наборе"/></Grid>
+       <Grid Margin="0,12,0,0"><TextBlock Text="Запоминать отмены" Style="{StaticResource label}"/><CheckBox Name="LayoutLearn" HorizontalAlignment="Right" AutomationProperties.Name="Запоминать отмены"/></Grid>
+       <TextBlock Text="Чтобы отменить замену, нажмите клавиши исправления ещё раз." Style="{StaticResource hint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+      </StackPanel>
+      <Grid Margin="0,12,0,0"><TextBlock Text="Звук при замене" Style="{StaticResource label}"/><CheckBox Name="LayoutSound" HorizontalAlignment="Right" AutomationProperties.Name="Звук при замене"/></Grid>
+      <Border Margin="0,14,0,6" Height="1" Background="{StaticResource Line}"/>
+      <Expander Header="Дополнительные клавиши" Margin="0,5">
+       <StackPanel Margin="0,10,0,4">
+        <Grid><TextBlock Text="Исправлять также по Pause / Break" Style="{StaticResource label}"/><CheckBox Name="LayoutPause" HorizontalAlignment="Right" AutomationProperties.Name="Исправлять по Pause"/></Grid>
+        <TextBlock Text="Менять регистр" Style="{StaticResource label}" Margin="0,12,0,0"/>
+        <Grid Margin="0,6">
+         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <ComboBox Name="CaseMod" AutomationProperties.Name="Модификатор регистра"/>
+         <TextBlock Grid.Column="1" Text="+" VerticalAlignment="Center" Margin="12,0" FontSize="17"/>
+         <ComboBox Grid.Column="2" Name="CaseKey" AutomationProperties.Name="Клавиша регистра"/>
+        </Grid>
+        <TextBlock Text="пример → Пример → ПРИМЕР → пример" Style="{StaticResource hint}"/>
+       </StackPanel>
+      </Expander>
+      <Expander Name="SnippetsBox" Header="Сокращения" Margin="0,5">
+       <StackPanel Margin="0,8">
+        <TextBlock Text="По одной паре на строку, например дд = Добрый день!" Style="{StaticResource hint}"/>
+        <TextBox Name="LayoutSnippets" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Margin="0,6" AutomationProperties.Name="Сокращения"/>
+       </StackPanel>
+      </Expander>
+      <Expander Header="Исключения" Margin="0,5">
+       <StackPanel Margin="0,8">
       <TextBlock Text="Не исправлять автоматически" Style="{StaticResource label}"/>
       <TextBox Name="LayoutWords" Margin="0,6,0,4" AutomationProperties.Name="Слова через запятую"/>
       <TextBlock Text="Введите слова через запятую." Style="{StaticResource hint}"/>
       <TextBlock Text="Пропускать программы" Style="{StaticResource label}" Margin="0,12,0,0"/>
       <TextBox Name="LayoutApps" Margin="0,6,0,4" AutomationProperties.Name="Программы через запятую"/>
       <TextBlock Text="Например, Code.exe, Telegram.exe" Style="{StaticResource hint}"/>
+      <Button Name="ResetLearning" Content="Сбросить обучение" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+       </StackPanel>
+      </Expander>
      </StackPanel>
      <StackPanel Name="General" Visibility="Collapsed" Margin="0,20,0,10">
       <Grid>

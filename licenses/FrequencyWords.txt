@@ -1,0 +1,12 @@
+K.tools RU/EN layout dictionary (models/layout.lex.gz)
+Adapted from FrequencyWords by Hermit Dave, based on OpenSubtitles 2018 (OPUS).
+https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
+https://opus.nlpl.eu/OpenSubtitles2018.php
+
+The source lists and this adapted dictionary are licensed under
+Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes by K.tools contributors: selected and filtered Russian and English words,
+added local vocabulary, calculated prefix and confidence flags, sorted and compressed.
+Rebuild with tools/layout_dictionary.py. This notice applies to the dictionary data.
