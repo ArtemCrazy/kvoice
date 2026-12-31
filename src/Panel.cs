@@ -271,6 +271,9 @@ namespace Korovai {
                 Get<Button>(page+"Tab").Foreground=on?ink:muted;
             }
             Get<System.Windows.Documents.Run>("Module").Text=voice?"voice":tab=="Screen"?"snap":tab=="Video"?"record":"tools";
+            Get<Grid>("ModuleIcon").Visibility=voice || main=="Screen" || main=="Video"?Visibility.Visible:Visibility.Collapsed;
+            foreach(var name in new[]{"Voice","Screen","Video"})
+                Get<System.Windows.Shapes.Path>(name+"Symbol").Visibility=name==main?Visibility.Visible:Visibility.Collapsed;
             if(tab=="History")ShowHistory();
             if(tab=="Ai")Smart();
             Get<ScrollViewer>("Scroll").ScrollToTop();

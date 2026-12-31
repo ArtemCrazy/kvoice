@@ -14,26 +14,15 @@ function Write-DictationIcon([string]$path, [bool]$recording) {
         $shape.AddArc(0,0,32,32,180,90); $shape.AddArc(68,0,32,32,270,90)
         $shape.AddArc(68,68,32,32,0,90); $shape.AddArc(0,68,32,32,90,90); $shape.CloseFigure()
         if ($recording) { $g.FillPath($red,$shape) } else { $g.FillPath($ink,$shape) }
-        $mic = if ($recording) { $paper } else { $red }
-        if (!$recording) {
-            $letter = New-Object Drawing.Drawing2D.GraphicsPath
-            $font = New-Object Drawing.FontFamily 'Georgia'
-            $letter.AddString([string][char]0x041A,$font,3,76,(New-Object Drawing.PointF 0,0),[Drawing.StringFormat]::GenericTypographic)
-            $bounds=$letter.GetBounds()
-            $matrix=New-Object Drawing.Drawing2D.Matrix
-            $matrix.Translate(12,18); $matrix.Scale((60/$bounds.Width),(64/$bounds.Height)); $matrix.Translate(-$bounds.X,-$bounds.Y)
-            $letter.Transform($matrix); $matrix.Dispose()
-            $g.FillPath($paper,$letter)
-            $letter.Dispose(); $font.Dispose()
-        }
-        if ($recording) { $g.TranslateTransform(50,50); $g.ScaleTransform(1.4,1.4); $g.TranslateTransform(-80,-55) }
-        else { $g.TranslateTransform(69,60); $g.ScaleTransform(0.9,0.9); $g.TranslateTransform(-80,-55) }
-        $pen=New-Object Drawing.Pen $mic,5
-        $pen.StartCap='Round'; $pen.EndCap='Round'
-        $g.FillEllipse($mic,72,29,16,16); $g.FillRectangle($mic,72,37,16,14); $g.FillEllipse($mic,72,43,16,16)
-        $g.DrawArc($pen,65,36,30,30,0,180)
-        $g.DrawLine($pen,80,67,80,78); $g.DrawLine($pen,73,78,87,78)
-        $pen.Dispose()
+        $letter = New-Object Drawing.Drawing2D.GraphicsPath
+        $font = New-Object Drawing.FontFamily 'Georgia'
+        $letter.AddString([string][char]0x041A,$font,3,76,(New-Object Drawing.PointF 0,0),[Drawing.StringFormat]::GenericTypographic)
+        $bounds=$letter.GetBounds()
+        $matrix=New-Object Drawing.Drawing2D.Matrix
+        $matrix.Translate(16,17); $matrix.Scale((68/$bounds.Width),(66/$bounds.Height)); $matrix.Translate(-$bounds.X,-$bounds.Y)
+        $letter.Transform($matrix); $matrix.Dispose()
+        $g.FillPath($paper,$letter)
+        $letter.Dispose(); $font.Dispose()
         $mem = New-Object IO.MemoryStream
         $image.Save($mem,[Drawing.Imaging.ImageFormat]::Png)
         $images[$size] = $mem.ToArray()

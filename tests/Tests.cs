@@ -101,10 +101,15 @@ namespace Korovai {
             var logo=string.Concat(panel.Get<TextBlock>("ProductName").Inlines.OfType<System.Windows.Documents.Run>().Select(r=>r.Text));
             Check(panel.Window.Title=="k.tools" && logo=="k.tools" &&
                 voiceTabs.IsVisible && module.Text=="voice","k.tools and dictation navigation");
+            var header=(StackPanel)panel.Get<Grid>("Header").Children[0];
+            Check(header.Children.Count==2 && header.Children.OfType<TextBlock>().Count()==2 &&
+                panel.Get<System.Windows.Shapes.Path>("VoiceSymbol").IsVisible,"plain K header and dictation symbol in footer");
             panel.Get<Button>("ScreenTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Window.UpdateLayout();
             Check(panel.Get<StackPanel>("Screen").IsVisible && panel.Get<ComboBox>("SnapKey").Text=="S" &&
                 !voiceTabs.IsVisible && module.Text=="snap" && !panel.Get<StackPanel>("Video").IsVisible,"screenshots have a dedicated page");
+            Check(panel.Get<System.Windows.Shapes.Path>("ScreenSymbol").IsVisible &&
+                !panel.Get<System.Windows.Shapes.Path>("VoiceSymbol").IsVisible,"snapshot symbol replaces microphone");
             panel.Get<ComboBox>("SnapMod").SelectedIndex=0;
             Check(!panel.Get<ComboBox>("SnapKey").IsEnabled && panel.Modified(),"screen shortcut can be disabled");
             panel.Get<Button>("VideoTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -113,12 +118,14 @@ namespace Korovai {
                 module.Text=="record" && panel.Get<Button>("OpenVideos").IsVisible &&
                 panel.Get<ComboBox>("VideoKey").Text=="R" && panel.Get<CheckBox>("CaptureMic").IsChecked==false &&
                 panel.Get<CheckBox>("CaptureSound").IsChecked==false,"screen shortcuts and privacy defaults");
+            Check(panel.Get<System.Windows.Shapes.Path>("VideoSymbol").IsVisible &&
+                !panel.Get<System.Windows.Shapes.Path>("ScreenSymbol").IsVisible,"video symbol replaces snapshot");
             panel.Get<CheckBox>("VideoEnabled").IsChecked=false;
             panel.Window.UpdateLayout();
             Check(!panel.Get<ComboBox>("VideoMod").IsEnabled && panel.Modified(),"optional recording module");
             panel.Get<Button>("GeneralTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Window.UpdateLayout();
-            Check(module.Text=="tools" && !voiceTabs.IsVisible && panel.Get<CheckBox>("AutoStart").IsVisible &&
+            Check(module.Text=="tools" && !panel.Get<Grid>("ModuleIcon").IsVisible && !voiceTabs.IsVisible && panel.Get<CheckBox>("AutoStart").IsVisible &&
                 panel.Get<Button>("CheckUpdate").IsVisible,"general startup and updates page");
             panel.Get<Button>("VoiceTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Get<Button>("HistoryTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -527,7 +534,7 @@ namespace Korovai {
                 var selected=(ComboBoxItem)keyList.ItemContainerGenerator.ContainerFromIndex(keyList.SelectedIndex);
                 Check(popup.IsOpen && selected!=null && ((FrameworkElement)selected.Template.FindName("Tick",selected)).Visibility==Visibility.Visible,"styled dropdown marks current shortcut");
                 keyList.IsDropDownOpen=false;
-                var mark=(TextBlock)panel.Get<StackPanel>("Brand").Children[0];
+                var mark=panel.Get<TextBlock>("ModuleName");
                 Check(version.FontSize<mark.FontSize && version.TranslatePoint(new System.Windows.Point(),panel.Window).Y<mark.TranslatePoint(new System.Windows.Point(),panel.Window).Y,"superscript version");
                 Render(panel);
                 Check((string)panel.Get<ComboBox>("Modifier").SelectedItem=="Alt" && (string)panel.Get<ComboBox>("Key").SelectedItem=="Q","Alt and Q selected");

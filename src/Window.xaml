@@ -153,18 +153,7 @@
   <StackPanel Margin="26,0">
    <Grid Name="Header" Background="Transparent" Height="70">
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-     <TextBlock FontFamily="Georgia" FontSize="38" FontWeight="Bold" FontStyle="Italic" Margin="0,0,0,3">К</TextBlock>
-     <Canvas Width="16" Height="23" VerticalAlignment="Center" Margin="-4,9,15,0">
-      <Canvas.RenderTransform>
-       <TransformGroup>
-        <ScaleTransform ScaleX="0.85" ScaleY="0.85" CenterX="8" CenterY="11.5"/>
-        <TranslateTransform Y="3"/>
-       </TransformGroup>
-      </Canvas.RenderTransform>
-      <Rectangle Canvas.Left="4" Width="8" Height="14" RadiusX="4" RadiusY="4" Fill="{StaticResource Red}"/>
-      <Path Data="M1,9 L1,10 A7,7 0 0 0 15,10 L15,9 M8,17 L8,21 M5,21 L11,21"
-        Stroke="{StaticResource Red}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-     </Canvas>
+     <TextBlock FontFamily="Georgia" FontSize="38" FontWeight="Bold" FontStyle="Italic" VerticalAlignment="Center" Margin="0,0,14,3">К</TextBlock>
      <TextBlock Name="ProductName" VerticalAlignment="Center" FontFamily="Georgia" FontWeight="Bold" FontSize="26"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Text="tools"/></TextBlock>
     </StackPanel>
     <Button Name="Hide" ToolTip="Свернуть в трей" AutomationProperties.Name="Свернуть в трей" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="10" Margin="0,0,-8,0">
@@ -404,7 +393,21 @@
      <Button Name="Save" Content="Готово" DockPanel.Dock="Right" Style="{StaticResource primary}" MinWidth="106"/>
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
       <StackPanel Name="Brand" Orientation="Horizontal">
-       <TextBlock FontFamily="Georgia" FontWeight="Bold" FontSize="16" Margin="0,4,0,0"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Name="Module" Text="voice"/></TextBlock>
+      <Grid Name="ModuleIcon" Width="20" Height="20" Margin="0,3,7,0" VerticalAlignment="Center" IsHitTestVisible="False">
+       <Grid.Resources>
+        <Style TargetType="Path">
+         <Setter Property="Stroke" Value="{StaticResource Red}"/>
+         <Setter Property="StrokeThickness" Value="1.7"/>
+         <Setter Property="StrokeLineJoin" Value="Round"/>
+         <Setter Property="StrokeStartLineCap" Value="Round"/>
+         <Setter Property="StrokeEndLineCap" Value="Round"/>
+        </Style>
+       </Grid.Resources>
+       <Path Name="VoiceSymbol" Data="M7,4 A3,3 0 0 1 13,4 L13,9 A3,3 0 0 1 7,9 Z M4,8.5 L4,9 A6,6 0 0 0 16,9 L16,8.5 M10,15 L10,19 M7,19 L13,19"/>
+       <Path Name="ScreenSymbol" Visibility="Collapsed" Data="M2,7 V3 H6 M14,3 H18 V7 M18,13 V17 H14 M6,17 H2 V13 M6,7 H14 V13 H6 Z"/>
+       <Path Name="VideoSymbol" Visibility="Collapsed" Data="M4,4 H11 Q13,4 13,6 V14 Q13,16 11,16 H4 Q2,16 2,14 V6 Q2,4 4,4 Z M13,8 L18.5,5 V15 L13,12 Z"/>
+      </Grid>
+       <TextBlock Name="ModuleName" FontFamily="Georgia" FontWeight="Bold" FontSize="16" Margin="0,4,0,0"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Name="Module" Text="voice"/></TextBlock>
        <TextBlock Name="Version" Foreground="#645F58" FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0" VerticalAlignment="Top"/>
       </StackPanel>
       <Ellipse Name="Dot" Width="8" Height="8" Fill="{StaticResource Red}" Margin="0,0,9,0" Visibility="Collapsed"/>
