@@ -194,20 +194,21 @@ namespace Korovai {
         }
         // Alt release can temporarily focus a menu or a container instead of the editor.
         // Retry only the checks. Never retarget the paste or send Ctrl+V twice.
-        internal static async Task<string> CheckTarget(Task<Field> original,Func<string> obstacle,Func<Task<Field>> snapshot) {
+        internal static async Task<string> CheckTarget(Task<Field> original,Func<string> obstacle,Func<Task<Field>> snapshot,bool requireKnownField=false) {
             string reason=OtherField;
             for(int i=0;i<5;i++) {
                 if(i>0)await Task.Delay(i*20);
                 reason=obstacle();
                 if(reason==OtherWindow || reason==ClipboardChanged)return reason;
                 if(reason!=null)continue;
-                if(original==null)return null;
+                if(original==null)return requireKnownField?OtherField:null;
                 if(!original.IsCompleted && await Task.WhenAny(original,Task.Delay(200))!=original)
                     return OtherField;
                 var check=snapshot();
                 if(!check.IsCompleted && await Task.WhenAny(check,Task.Delay(200))!=check)return OtherField;
                 var before=original.Result;
                 var after=check.Result;
+                if(requireKnownField && (before==null || before.Id==null || before.Blocked))return OtherField;
                 if(Field.Changed(before,after)) {
                     if(before==null || before.Id==null)return OtherField;
                     reason=OtherField;
@@ -218,18 +219,28 @@ namespace Korovai {
             }
             return reason;
         }
-        internal static async Task<string> Insert(string text, bool paste, IntPtr target, IntPtr focus, Task<Field> field) {
-            Forms.Clipboard.SetDataObject(text,true,6,25);
-            if (!paste) return "Текст скопирован";
+        // VK_PACKET leaves the image on the clipboard. Never simulate line breaks
+        // or tabs in a chat, and never fall back to Ctrl+V with an image present.
+        internal static bool CanType(string text) {
+            return !string.IsNullOrEmpty(text) && text.Length<=4096 && !text.Any(char.IsControl);
+        }
+        internal static async Task<string> Insert(string text, bool paste, IntPtr target, IntPtr focus, Task<Field> field,bool preserveImage=false) {
+            if(preserveImage) {
+                if(!paste || field==null || !CanType(text))return OtherField;
+            } else {
+                Forms.Clipboard.SetDataObject(text,true,6,25);
+                if(!paste)return "Текст скопирован";
+            }
             uint seq=GetClipboardSequenceNumber();
             for (int i=0;i<60;i++) {
                 if (!Pressed()) break;
                 await Task.Delay(20);
             }
-            var reason=await CheckTarget(field,()=>Obstacle(target,focus,seq),Capture);
+            var reason=await CheckTarget(field,()=>Obstacle(target,focus,seq),Capture,preserveImage);
             if(reason!=null)return reason;
             reason=Obstacle(target,focus,seq);
             if(reason!=null)return reason;
+            if(preserveImage)return TypeText(text)?null:OtherField;
             var keys = new[]{ new Input(17,false),new Input(86,false),new Input(86,true),new Input(17,true) };
             if (SendInput(4,keys,40)!=4) return "Windows заблокировала вставку. Нажмите Ctrl + V";
             return null;

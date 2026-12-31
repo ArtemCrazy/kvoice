@@ -25,6 +25,30 @@ namespace Korovai {
             Console.WriteLine("OK  "+what);
         }
         static async Task PasteTests() {
+            var shots=new DictationShots();
+            shots.StartVoice();
+            Check(DictationShots.CanOpen(false,true,true,false) && !DictationShots.CanOpen(true,true,true,false)
+                && !DictationShots.CanOpen(false,true,false,false) && !DictationShots.CanOpen(false,true,true,true),
+                "only screenshot may overlap active dictation, excluding preview and processing");
+            shots.Begin();
+            var waiting=shots.WaitForClose();
+            Check(shots.Selecting && !waiting.IsCompleted,"stop during screenshot defers text delivery");
+            shots.Finish(true);
+            await waiting;
+            Check(!shots.Selecting && shots.PreserveClipboard && shots.KeepVoiceTarget,"copied screenshot preserves both clipboard and original voice target");
+            shots.Begin();shots.Finish(false);
+            Check(shots.PreserveClipboard && shots.WaitForClose().IsCompleted,"second cancelled capture keeps the first image");
+            shots.Begin();shots.StartVoice();
+            Check(!shots.PreserveClipboard && shots.Selecting && shots.KeepVoiceTarget,"starting voice in an open selection resets the previous session");
+            shots.Finish(false);
+            Check(!shots.PreserveClipboard && shots.WaitForClose().IsCompleted,"save or cancel allows normal text paste");
+            shots.StartVoice();
+            Check(!shots.KeepVoiceTarget && !shots.PreserveClipboard,"independent voice session follows normal focus rules");
+            Check(Shortcut.CanType("Встреча в 15:30 🙂") && !Shortcut.CanType("раз\nдва") &&
+                !Shortcut.CanType("раз\tдва") && !Shortcut.CanType(new string('я',4097)),
+                "clipboard-free typing never synthesizes chat submission or tab navigation");
+            Check(await Shortcut.Insert("текст",false,IntPtr.Zero,IntPtr.Zero,null,true)==Shortcut.OtherField,
+                "copy-only dictation leaves screenshot intact");
             var editor=new Shortcut.Field{Id=new[]{1,2}};
             var other=new Shortcut.Field{Id=new[]{1,3}};
             var pane=new Shortcut.Field{Id=new[]{1},Container=true};
@@ -43,6 +67,10 @@ namespace Korovai {
                 "transient container at stop keeps the original editor, actual field wins");
             int reads=0;
             Func<Task<Shortcut.Field>> same=()=>{reads++;return start;};
+            Check(await Shortcut.CheckTarget(Task.FromResult<Shortcut.Field>(null),()=>null,()=>start,true)==Shortcut.OtherField &&
+                  await Shortcut.CheckTarget(Task.FromResult(password),()=>null,()=>start,true)==Shortcut.OtherField &&
+                  await Shortcut.CheckTarget(start,()=>null,()=>start,true)==null,
+                  "clipboard-free typing requires a known and unblocked original field");
             Check(await Shortcut.CheckTarget(start,()=>null,same)==null && reads==1,
                 "stable focus takes one check");
             reads=0;
@@ -255,7 +283,7 @@ namespace Korovai {
             public bool Muted {get{return muted;}set{muted=value;writes++;}}
             public void Dispose(){}
         }
-        static void RepeatSnap(ScreenTools controller,IntPtr hotkeyWindow,int code) {
+        static void RepeatSnap(ScreenTools controller,IntPtr hotkeyWindow,int code,int voiceCode,DictationShots shots,Microphone mic) {
             using(var source=new Bitmap(900,560))
             using(var pick=new Selection(source,new Rectangle(0,0,900,560),false,new Settings()))
             using(var guard=new System.Windows.Forms.Timer{Interval=2000}) {
@@ -279,13 +307,21 @@ namespace Korovai {
                     box.PerformClick();
                     SendMessage(h,0x201,(IntPtr)1,(IntPtr)(180+180*65536));
                     SendMessage(h,0x202,IntPtr.Zero,(IntPtr)(260+260*65536));
+                    Check(!mic.Stop.WaitOne(0),"voice remains active throughout screenshot annotation");
+                    SendMessage(hotkeyWindow,0x312,(IntPtr)voiceCode,IntPtr.Zero);
+                    Check(mic.Stop.WaitOne(0) && !shots.WaitForClose().IsCompleted && !pick.IsDisposed,
+                        "voice hotkey reaches nested selection dialog without accepting the image");
                     SendMessage(hotkeyWindow,0x312,(IntPtr)code,IntPtr.Zero);
                     } catch(Exception error){failure=error;pick.Close();}
                 };
+                shots.StartVoice();shots.Begin();
+                var ready=shots.WaitForClose();
                 var result=controller.Choose(pick);
+                shots.Finish(pick.Copied);
                 if(failure!=null)throw failure;
+                Check(ready.IsCompleted && shots.PreserveClipboard,"delivery resumes only after the successful copy");
                 Check(pick.BrushSettings.Thickness==4,"mouse wheel adjusts stroke");
-                Check(result==System.Windows.Forms.DialogResult.OK && copies==1 && marked,
+                Check(result==System.Windows.Forms.DialogResult.OK && pick.Copied && copies==1 && marked,
                     "repeat registered shortcut copies one annotated selection");
             }
         }
@@ -401,6 +437,11 @@ namespace Korovai {
             for(int i=0;i<6;i++)indicator.Refresh();
             Check(bars.All(b=>b.Height<5),"meter returns to rest in 180 ms");
             var badge=(Window)typeof(Indicator).GetField("window",flags).GetValue(indicator);
+            indicator.Selecting(true);
+            indicator.Start(mic);
+            Check(!badge.IsVisible && !mic.Stop.WaitOne(0),"screenshot hides recording HUD without stopping the microphone");
+            indicator.Hide();indicator.Selecting(false);
+            Check(!badge.IsVisible,"finished capture never revives cancelled voice HUD");
             var body=(Border)badge.Content;
             foreach(string label in new[]{"Распознаю…","Редактирую…"}) {
                 indicator.Wait(label);
@@ -486,8 +527,12 @@ namespace Korovai {
                 int routed=99;
                 var combo=new Settings{Mods=7,Key=121,Smart=true,StyleKeys=new[]{0,7*256+119,7*256+120,0,0},SnapKey=7*256+115,VideoKey=7*256+116,LayoutKey=7*256+117};
                 var screenController=new ScreenTools();
+                var duringSnap=new DictationShots();
+                var fakeMic=new Microphone();
+                using(fakeMic.Stop)
                 using(var shortcut=new Shortcut(HwndSource.FromHwnd(handle),index=>{
                     toggles++;routed=index;
+                    if(index==-1 && duringSnap.Selecting)fakeMic.Stop.Set();
                     if(index==Shortcut.Snap)screenController.CopySelection();
                 })) {
                     Check(shortcut.Bind(combo)==null && shortcut.Bind(new Settings{Mods=2,Key=86})!=null,"hotkey registration and Ctrl+V protection");
@@ -505,8 +550,9 @@ namespace Korovai {
                     combo.LayoutKey=7*256+117;
                     SendMessage(handle,0x312,(IntPtr)combo.SnapKey,IntPtr.Zero);
                     Check(routed==Shortcut.Snap,"screen capture shortcut");
-                    if(Environment.GetEnvironmentVariable("KVOICE_TEST_SNAP")=="1")
-                        RepeatSnap(screenController,handle,combo.SnapKey);
+                    if(Environment.GetEnvironmentVariable("KVOICE_TEST_SNAP")=="1" ||
+                       Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")
+                        RepeatSnap(screenController,handle,combo.SnapKey,combo.Mods*256+combo.Key,duringSnap,fakeMic);
                     SendMessage(handle,0x312,(IntPtr)combo.VideoKey,IntPtr.Zero);
                     Check(routed==Shortcut.Video,"screen recording shortcut");
                     combo.VideoKey=combo.SnapKey;

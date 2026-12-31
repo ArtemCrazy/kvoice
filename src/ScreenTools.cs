@@ -7,8 +7,32 @@ using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 
 namespace Korovai {
+    // The screenshot dialog runs a nested message loop. A stop hotkey may arrive
+    // inside that loop, before the image is copied and before focus returns.
+    internal sealed class DictationShots {
+        TaskCompletionSource<bool> pending;
+        internal bool Selecting {get{return pending!=null;}}
+        internal bool KeepVoiceTarget {get;private set;}
+        internal bool PreserveClipboard {get;private set;}
+        internal static bool CanOpen(bool video,bool busy,bool recording,bool preview) {
+            return !busy || (!video && recording && !preview);
+        }
+        internal void StartVoice() {PreserveClipboard=false;KeepVoiceTarget=Selecting;}
+        internal void Begin() {
+            KeepVoiceTarget=true;
+            pending=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        internal Task WaitForClose() {return Selecting?pending.Task:Task.FromResult(false);}
+        internal void Finish(bool copied) {
+            var done=pending;
+            pending=null;
+            PreserveClipboard|=copied;
+            done.SetResult(copied);
+        }
+    }
     internal sealed class ScreenTools {
         internal bool Active {get;private set;}
+        internal bool Copied {get;private set;}
         Selection selecting;
         BrushPrefs prefs;
         internal void CopySelection() {
@@ -38,8 +62,9 @@ namespace Korovai {
         internal void OpenFolder() {
             try {Explore(null);}catch(Exception){MessageBox.Show("Не удалось открыть папку с видео.","k.tools");}
         }
-        internal async void Open(bool video,Settings settings,bool fromTray) {
+        internal async Task Open(bool video,Settings settings,bool fromTray) {
             if(Active)return;
+            Copied=false;
             Active=true;
             try {
                 // Only a tray click needs to wait for the popup to disappear.
@@ -58,6 +83,7 @@ namespace Korovai {
                     try {if(Choose(pick)!=DialogResult.OK || !video)return;}
                     finally {
                         if(!video) {
+                            Copied=pick.Copied;
                             var nextBrush=pick.BrushSettings;
                             if(prefs.Thickness!=nextBrush.Thickness || prefs.ColorIndex!=nextBrush.ColorIndex) {
                                 prefs=nextBrush;

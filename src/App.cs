@@ -29,6 +29,16 @@ namespace Korovai {
         readonly Stopwatch elapsed = new Stopwatch();
         readonly DispatcherTimer dismiss=new DispatcherTimer {Interval=TimeSpan.FromSeconds(2.4)};
         Microphone source;
+        bool selecting,requested;
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmFlush();
+        internal void Selecting(bool value) {
+            selecting=value;
+            if(value && window.IsVisible) {
+                window.Hide();
+                // Wait one compositor frame so the meter is absent from the captured pixels.
+                DwmFlush();
+            } else if(!value && requested)window.Show();
+        }
         internal Indicator() {
             dismiss.Tick+=(s,e)=>Hide();
             caption=new TextBlock{Foreground=Brushes.FloralWhite, VerticalAlignment=VerticalAlignment.Center,
@@ -73,7 +83,9 @@ namespace Korovai {
             meter.Visibility=Visibility.Visible;
             caption.Margin=new Thickness(0);
             caption.Width=39;
-            source=mic; elapsed.Restart(); caption.Text="00:00"; window.Show(); timer.Start();
+            source=mic; elapsed.Restart(); caption.Text="00:00"; requested=true;
+            if(!selecting)window.Show();
+            timer.Start();
         }
         internal void Wait(string label) {
             timer.Stop(); source=null;
@@ -93,10 +105,11 @@ namespace Korovai {
             window.Width=Math.Min(area.Width-10,Math.Max(240,label.Length*8+65));
             window.Left=area.Left+(area.Width-window.Width)/2;
             window.Top=area.Bottom-76;
-            window.Show();
+            requested=true;
+            if(!selecting)window.Show();
             dismiss.Start();
         }
-        internal void Hide() {dismiss.Stop();timer.Stop(); window.Hide(); source=null;}
+        internal void Hide() {requested=false;dismiss.Stop();timer.Stop(); window.Hide(); source=null;}
     }
 
     // Called only on the dispatcher. A pending buffer from a stopped recording
@@ -155,6 +168,9 @@ namespace Korovai {
         Settings settings;
         Shortcut shortcut;
         readonly ScreenTools screen=new ScreenTools();
+        readonly DictationShots shots=new DictationShots();
+        readonly DispatcherTimer textExpiry=new DispatcherTimer{Interval=TimeSpan.FromMinutes(2)};
+        string pendingText;
         Panel panel;
         Task<Speech> loading;
         Microphone mic;
@@ -226,6 +242,14 @@ namespace Korovai {
             tray.ContextMenuStrip=new Forms.ContextMenuStrip();
             tray.ContextMenuStrip.Items.Add("Настройки",null,(s,e)=>panel.Show());
             tray.ContextMenuStrip.Items.Add("История диктовок",null,(s,e)=>{panel.Show();panel.Library(true);});
+            textExpiry.Tick+=(s,e)=>{textExpiry.Stop();pendingText=null;};
+            var copyText=tray.ContextMenuStrip.Items.Add("Скопировать текст диктовки",null,(s,e)=>{
+                if(pendingText==null)return;
+                try {
+                    Forms.Clipboard.SetDataObject(pendingText,true,6,25);
+                    pendingText=null;textExpiry.Stop();
+                } catch(Exception){Notify("Буфер обмена занят. Попробуйте ещё раз.");}
+            });
             var toolSeparator=new Forms.ToolStripSeparator();
             tray.ContextMenuStrip.Items.Add(toolSeparator);
             var snapItem=tray.ContextMenuStrip.Items.Add("Скриншот",null,(s,e)=>OpenScreen(false,true));
@@ -237,7 +261,8 @@ namespace Korovai {
                 videoItem.Visible=folderItem.Visible=settings.VideoEnabled;
                 snapItem.Text=ToolLabel("Скриншот",settings.SnapKey);
                 videoItem.Text=ToolLabel(screen.Recording?"Остановить запись":"Запись экрана",settings.VideoKey);
-                snapItem.Enabled=!busy && !screen.Active;
+                copyText.Visible=pendingText!=null;
+                snapItem.Enabled=!screen.Active && DictationShots.CanOpen(false,busy,mic!=null,testingMic);
                 videoItem.Enabled=!busy && (!screen.Active || screen.Recording);
             };
             tray.ContextMenuStrip.Items.Add(new Forms.ToolStripSeparator());
@@ -351,15 +376,37 @@ namespace Korovai {
             if(style!=Shortcut.Snap && style!=Shortcut.Video){Toggle(style);return;}
             OpenScreen(style==Shortcut.Video,false);
         }
-        void OpenScreen(bool video,bool fromTray) {
-            if(exiting || busy)return;
+        async void OpenScreen(bool video,bool fromTray) {
+            if(exiting)return;
             if(screen.Active) {
                 if(video && screen.Recording)screen.Stop();
                 if(!video && !fromTray)screen.CopySelection();
                 return;
             }
-            indicator.Hide();
-            screen.Open(video,settings,fromTray);
+            if(shots.Selecting || !DictationShots.CanOpen(video,busy,mic!=null,testingMic))return;
+            if(video) {
+                indicator.Hide();
+                await screen.Open(true,settings,fromTray);
+                return;
+            }
+            if(!busy) {
+                indicator.Hide();
+                // Also allow starting a dictation while drawing on the screenshot.
+                target=Shortcut.GetForegroundWindow();focus=Shortcut.Focus();
+                field=settings.Paste && target!=settingsWindow?Shortcut.Capture():null;
+            }
+            shots.Begin();
+            shortcut.DisableEscape();
+            try {
+                indicator.Selecting(true);
+                await screen.Open(false,settings,fromTray);
+            }
+            finally {
+                shots.Finish(screen.Copied);
+                if(!busy)field=null;
+                indicator.Selecting(false);
+                if(mic!=null && !shortcut.EnableEscape())Notify("Для остановки диктовки нажмите её сочетание ещё раз.");
+            }
         }
         volatile bool cancelled;
         void CancelRecording() {
@@ -372,14 +419,14 @@ namespace Korovai {
             indicator.Hide();
         }
         async void Toggle(int style) {
-            if(exiting || screen.Active) return;
+            if(exiting || (screen.Active && !shots.Selecting) || (shots.Selecting && style==-2))return;
             if(mic!=null) {
                 if(style==-2 && !testingMic){panel.Status("Завершите запись горячей клавишей.");return;}
                 shortcut.DisableEscape();
                 var stopWindow=Shortcut.GetForegroundWindow();
                 var stopFocus=Shortcut.Focus();
                 // If Alt briefly cleared native focus, require the exact original editor to return.
-                if(!Shortcut.Field.CanRecover(target,focus,stopWindow,stopFocus,field)) {
+                if(!shots.KeepVoiceTarget && !Shortcut.Field.CanRecover(target,focus,stopWindow,stopFocus,field)) {
                     var startField=stopWindow==target && stopFocus==focus ? field : null;
                     target=stopWindow; focus=stopFocus;
                     field=!testingMic && settings.Paste && target!=settingsWindow ? Shortcut.CaptureStop(startField) : null;
@@ -392,17 +439,18 @@ namespace Korovai {
             if(busy) return;
             if(loading==null || loading.IsFaulted) {Notify("Модель недоступна. Перезапустите приложение.");return;}
             busy=true;
+            shots.StartVoice();
             testingMic=style==-2;
             int code=style<0?settings.Mods*256+settings.Key:settings.StyleKey(style);
             trigger=testingMic?"Проверка микрофона":Shortcut.Label(code/256,code%256);
-            if(!testingMic && settings.Paste) {
+            if(!shots.Selecting && !testingMic && settings.Paste) {
                 target=Shortcut.GetForegroundWindow(); focus=Shortcut.Focus();
                 if(target!=settingsWindow)field=Shortcut.Capture();
             }
             var selected=settings.ForStyle(style);
             cancelled=false;
             var capture=mic=new Microphone{Device=testingMic?panel.CurrentDevice:settings.InputDevice};
-            if(!shortcut.EnableEscape())Notify("Esc занят другой программой. Чтобы завершить запись, нажмите сочетание ещё раз.");
+            if(!shots.Selecting && !shortcut.EnableEscape())Notify("Esc занят другой программой. Чтобы завершить запись, нажмите сочетание ещё раз.");
             tray.Icon=recording;
             if(testingMic)panel.Preview(capture,"Говорите. Нажмите ещё раз для остановки.");
             else indicator.Start(capture);
@@ -456,13 +504,18 @@ namespace Korovai {
                     try { text=await selected.Clean(text); }
                     catch(Exception e){failure=ApiError.Describe(e);}
                 }
+                await shots.WaitForClose();
                 if(exiting) return;
                 indicator.Hide();
                 if(settings.KeepHistory)panel.Remember(text);
                 bool inSettings=target==settingsWindow;
-                string message=await Shortcut.Insert(text,settings.Paste && !inSettings,target,focus,field);
+                string message=await Shortcut.Insert(text,settings.Paste && !inSettings,target,focus,field,shots.PreserveClipboard);
                 persistentHint=message!=null && settings.Paste && !inSettings;
-                if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
+                if(shots.PreserveClipboard && message!=null) {
+                    pendingText=text;textExpiry.Stop();textExpiry.Start();
+                    message="Снимок в буфере. Текст можно скопировать из трея в течение 2 минут.";
+                    persistentHint=true;
+                } else if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
                 if(failure!=null) {Notify(failure+" Использован текст без правок ИИ."); if(message==null)message=failure;}
                 if(message!=null) resultHint=message;
             } catch(ArgumentException ex) {resultHint=ex.Message;}
