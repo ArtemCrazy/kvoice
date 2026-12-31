@@ -252,7 +252,7 @@
        <TextBlock Grid.Column="1" Text="+" VerticalAlignment="Center" Margin="12,0" FontSize="17"/>
        <ComboBox Grid.Column="2" Name="SnapKey" AutomationProperties.Name="Клавиша снимка"/>
       </Grid>
-      <TextBlock Text="Выделите область. Enter скопирует снимок, Ctrl + S сохранит PNG." Style="{StaticResource hint}" TextWrapping="Wrap"/>
+      <TextBlock Text="Выделите область и повторите сочетание, чтобы скопировать снимок. Enter тоже копирует. Ctrl + S сохраняет PNG." Style="{StaticResource hint}" TextWrapping="Wrap"/>
       <Border Margin="0,15" Height="1" Background="{StaticResource Line}"/>
       <Grid><TextBlock Text="Запись экрана" Style="{StaticResource label}"/><CheckBox Name="VideoEnabled" HorizontalAlignment="Right" AutomationProperties.Name="Включить запись экрана"/></Grid>
       <StackPanel IsEnabled="{Binding IsChecked,ElementName=VideoEnabled}">

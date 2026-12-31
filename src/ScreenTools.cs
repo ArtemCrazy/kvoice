@@ -9,6 +9,18 @@ using System.Runtime.InteropServices;
 namespace Korovai {
     internal sealed class ScreenTools {
         internal bool Active {get;private set;}
+        Selection selecting;
+        BrushPrefs prefs;
+        internal void CopySelection() {
+            var current=selecting;
+            if(current!=null && current.Visible && current.Enabled)
+                current.BeginInvoke((Action)current.CopySelection);
+        }
+        internal DialogResult Choose(Selection pick) {
+            selecting=pick;
+            try {return pick.ShowDialog();}
+            finally {selecting=null;}
+        }
         ScreenMovie movie;
         internal bool Recording {get{return movie!=null && !movie.Stopping;}}
         internal void Stop(){if(movie!=null)movie.Stopping=true;}
@@ -26,11 +38,13 @@ namespace Korovai {
         internal void OpenFolder() {
             try {Explore(null);}catch(Exception){MessageBox.Show("Не удалось открыть папку с видео.","k.voice");}
         }
-        internal async void Open(bool video,Settings settings) {
+        internal async void Open(bool video,Settings settings,bool fromTray) {
             if(Active)return;
             Active=true;
             try {
-                await Task.Delay(140); // Let the tray menu close before freezing the desktop.
+                // Only a tray click needs to wait for the popup to disappear.
+                if(fromTray)await Task.Delay(140);
+                else await Task.Yield();
                 string encoder=video?ScreenMovie.FindEncoder():null;
                 if(video && encoder==null) {
                     MessageBox.Show("Для видео нужен FFmpeg с поддержкой H.264. Положите ffmpeg.exe рядом с программой или добавьте его в PATH и перезапустите k.voice.","k.record");
@@ -40,7 +54,18 @@ namespace Korovai {
                 ScreenMovie next;
                 using(var image=Selection.Grab(bounds))
                 using(var pick=new Selection(image,bounds,video,settings)) {
-                    if(pick.ShowDialog()!=DialogResult.OK || !video)return;
+                    if(!video)pick.SetBrush(prefs??(prefs=BrushPrefs.Load(Settings.Home)));
+                    try {if(Choose(pick)!=DialogResult.OK || !video)return;}
+                    finally {
+                        if(!video) {
+                            var nextBrush=pick.BrushSettings;
+                            if(prefs.Thickness!=nextBrush.Thickness || prefs.ColorIndex!=nextBrush.ColorIndex) {
+                                prefs=nextBrush;
+                                try {prefs.Save(Settings.Home);}
+                                catch(IOException){}catch(UnauthorizedAccessException){}
+                            }
+                        }
+                    }
                     next=new ScreenMovie{Area=ScreenMovie.Even(pick.RegionPixels),Encoder=encoder,
                         Sound=pick.Sound,Mic=pick.Mic,Pointer=pick.Pointer,
                         Destination=Path.Combine(Folder,"k.record "+DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+".mp4")};

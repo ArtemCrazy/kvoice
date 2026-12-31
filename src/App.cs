@@ -212,8 +212,8 @@ namespace Korovai {
             tray.ContextMenuStrip.Items.Add("История диктовок",null,(s,e)=>{panel.Show();panel.Library(true);});
             var toolSeparator=new Forms.ToolStripSeparator();
             tray.ContextMenuStrip.Items.Add(toolSeparator);
-            var snapItem=tray.ContextMenuStrip.Items.Add("Снимок экрана",null,(s,e)=>HandleShortcut(Shortcut.Snap));
-            var videoItem=tray.ContextMenuStrip.Items.Add("Запись экрана",null,(s,e)=>HandleShortcut(Shortcut.Video));
+            var snapItem=tray.ContextMenuStrip.Items.Add("Снимок экрана",null,(s,e)=>OpenScreen(false,true));
+            var videoItem=tray.ContextMenuStrip.Items.Add("Запись экрана",null,(s,e)=>OpenScreen(true,true));
             var folderItem=tray.ContextMenuStrip.Items.Add("Папка с видео",null,(s,e)=>screen.OpenFolder());
             tray.ContextMenuStrip.Opening+=(s,e)=>{
                 toolSeparator.Visible=settings.SnapEnabled || settings.VideoEnabled;
@@ -330,13 +330,17 @@ namespace Korovai {
         }
         void HandleShortcut(int style) {
             if(style!=Shortcut.Snap && style!=Shortcut.Video){Toggle(style);return;}
+            OpenScreen(style==Shortcut.Video,false);
+        }
+        void OpenScreen(bool video,bool fromTray) {
             if(exiting || busy)return;
             if(screen.Active) {
-                if(style==Shortcut.Video && screen.Recording)screen.Stop();
+                if(video && screen.Recording)screen.Stop();
+                if(!video && !fromTray)screen.CopySelection();
                 return;
             }
             indicator.Hide();
-            screen.Open(style==Shortcut.Video,settings);
+            screen.Open(video,settings,fromTray);
         }
         volatile bool cancelled;
         void CancelRecording() {

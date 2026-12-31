@@ -80,16 +80,20 @@ namespace Korovai {
     internal sealed class Selection : Form {
         internal static readonly Color Paper=Color.FromArgb(243,239,230), Black=Color.FromArgb(18,18,18), Red=Color.FromArgb(231,59,44);
         readonly Bitmap image;
+        TextureBrush texture;
         readonly Rectangle desktop;
         readonly List<Mark> marks=new List<Mark>();
         readonly Stack<Mark> redo=new Stack<Mark>();
-        readonly FlowLayoutPanel bar=new FlowLayoutPanel();
+        readonly PaperStrip bar=new PaperStrip();
+        PaperStrip options;
+        StrokeSlider slider;
+        SnapButton swatch,weight;
         readonly ToolTip tips=new ToolTip{InitialDelay=240,ReshowDelay=100};
-        readonly List<Button> tools=new List<Button>();
+        readonly List<SnapButton> tools=new List<SnapButton>();
         readonly TextBox editor=new TextBox();
         readonly bool video;
         readonly float scale;
-        readonly Color[] palette={Red,Color.FromArgb(35,111,240),Color.FromArgb(26,153,96),Color.Gold,Color.White,Black};
+
         int color,stroke=3;
         InkTool tool;
         Point origin;
@@ -100,7 +104,7 @@ namespace Korovai {
         internal bool Mic,Sound,Pointer;
         internal Rectangle RegionPixels {get{return new Rectangle(area.X+desktop.X,area.Y+desktop.Y,area.Width,area.Height);}}
         internal static Bitmap Grab(Rectangle rect) {
-            var bitmap=new Bitmap(rect.Width,rect.Height,PixelFormat.Format24bppRgb);
+            var bitmap=new Bitmap(rect.Width,rect.Height,PixelFormat.Format32bppRgb);
             try {
                 using(var g=Graphics.FromImage(bitmap))g.CopyFromScreen(rect.Location,Point.Empty,rect.Size);
                 return bitmap;
@@ -113,78 +117,129 @@ namespace Korovai {
             using(var g=Graphics.FromHwnd(IntPtr.Zero))scale=Math.Max(1,g.DpiX/96);
             FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
             Text=movie?"k.record":"k.snap";
-            DoubleBuffered=true;KeyPreview=true;TopMost=true;ShowInTaskbar=false;
+            SetStyle(ControlStyles.Opaque,true);DoubleBuffered=true;KeyPreview=true;TopMost=true;ShowInTaskbar=false;
             BackColor=Black;Cursor=Cursors.Cross;Bounds=bounds;
             Font=new Font("Segoe UI",Px(14),FontStyle.Regular,GraphicsUnit.Pixel);
+            editor.Visible=false;editor.BorderStyle=BorderStyle.FixedSingle;
+            editor.BackColor=Paper;editor.MaxLength=512;Controls.Add(editor);
+            monitor=MonitorAt(new Point(MousePosition.X-bounds.X,MousePosition.Y-bounds.Y));
+            Shown+=(s,e)=>{Activate();BeginInvoke((Action)BuildBar);};
+        }
+        internal BrushPrefs BrushSettings {get{return new BrushPrefs{Thickness=stroke,ColorIndex=color};}}
+        internal void SetBrush(BrushPrefs prefs) {stroke=prefs.Thickness;color=prefs.ColorIndex;}
+        protected override void Dispose(bool disposing) {
+            if(disposing){tips.Dispose();if(texture!=null)texture.Dispose();if(bar.Parent==null)bar.Dispose();}
+            base.Dispose(disposing);
+        }
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int length);
+        protected override void OnHandleCreated(EventArgs e) {
+            base.OnHandleCreated(e);
+            int disable=1;
+            DwmSetWindowAttribute(Handle,3,ref disable,4);
+        }
+        protected override CreateParams CreateParams {
+            get {var p=base.CreateParams;p.ExStyle|=0x80;return p;}
+        }
+        void BuildBar(){
+            if(IsDisposed || bar.Parent!=null)return;
+            bar.SuspendLayout();
             bar.AutoSize=true;bar.AutoSizeMode=AutoSizeMode.GrowAndShrink;
-            bar.BackColor=Paper;bar.Padding=new Padding(Px(5));bar.Visible=false;
-            bar.Cursor=Cursors.Default;
+            bar.Padding=new Padding(Px(6));bar.Visible=false;bar.Cursor=Cursors.Default;
             Controls.Add(bar);
             if(video) {
-                var mic=ActionButton("Микрофон","Записывать микрофон Windows",null);
-                var sound=ActionButton("Звук ПК","Записывать звук компьютера",null);
-                var cursor=ActionButton("Курсор","Показывать курсор и клики",null);
+                var mic=ActionButton("Mic","Микрофон","Микрофон Windows",null);
+                var sound=ActionButton("Audio","Звук ПК","Звук компьютера",null);
+                var cursor=ActionButton("Pointer","Курсор","Курсор и нажатия",null);
                 mic.Click+=(s,e)=>{Mic=!Mic;Tick(mic,Mic);};
                 sound.Click+=(s,e)=>{Sound=!Sound;Tick(sound,Sound);};
                 cursor.Click+=(s,e)=>{Pointer=!Pointer;Tick(cursor,Pointer);};
                 Tick(mic,Mic);Tick(sound,Sound);Tick(cursor,Pointer);
-                ActionButton("●  Записать","Enter",Accept,true);
+                Divide();
+                ActionButton("Record","Записать","Записать  ·  Enter",Accept,true);
             } else {
-                string[] labels={"✥","↗","□","✎","T","①","▦","■"};
                 string[] help={"Переместить область","Стрелка","Рамка","Карандаш","Текст","Номер","Мозаика","Закрыть чёрным"};
-                for(int i=0;i<labels.Length;i++){
+                for(int i=0;i<help.Length;i++){
                     var mode=(InkTool)i;
-                    var b=ActionButton(labels[i],help[i]+"  ·  "+(i+1),()=>Pick(mode));
-                    b.Font=new Font("Segoe UI Symbol",Px(21),FontStyle.Regular,GraphicsUnit.Pixel);
-                    b.Width=Px(36);tools.Add(b);
+                    tools.Add(ActionButton(mode.ToString(),"",help[i]+"  ·  "+(i+1),()=>Pick(mode)));
                 }
-                Pick(InkTool.Move);
-                var swatch=ActionButton("●","Цвет",null);
-                swatch.Font=new Font("Segoe UI",Px(24),FontStyle.Bold,GraphicsUnit.Pixel);
-                swatch.Width=Px(39);swatch.ForeColor=palette[0];
-                swatch.Click+=(s,e)=>{
-                    color=(color+1)%palette.Length;swatch.ForeColor=palette[color];
-                    swatch.BackColor=color==4?Black:Paper;
-                };
-                var weight=ActionButton("3","Толщина линии",null);
-                weight.Click+=(s,e)=>{stroke=stroke==3?5:stroke==5?8:stroke==8?1:3;weight.Text=stroke.ToString();};
-                ActionButton("↶","Отменить  ·  Ctrl + Z",Undo);
-                ActionButton("PNG","Сохранить  ·  Ctrl + S",Save);
-                ActionButton("Копировать","Enter  ·  Ctrl + C",Accept,true);
+                tools[(int)tool].Selected=true;
+                Divide();
+                swatch=ActionButton("Color","","Цвет",()=>ShowOptions(false));
+                swatch.Sample=BrushPrefs.Palette[color];
+                weight=ActionButton("Weight","","Толщина линии  ·  Колесо мыши",()=>ShowOptions(true));
+                weight.Thickness=stroke;
+                Divide();
+                ActionButton("Undo","","Отменить  ·  Ctrl + Z",Undo);
+                ActionButton("Save","","Сохранить PNG  ·  Ctrl + S",Save);
+                ActionButton("Copy","Копировать","Копировать  ·  Enter или Ctrl + C",Accept,true);
             }
-            ActionButton("×","Отменить  ·  Esc",Close);
-            editor.Visible=false;editor.BorderStyle=BorderStyle.FixedSingle;
-            editor.BackColor=Paper;editor.MaxLength=512;Controls.Add(editor);
-            Shown+=(s,e)=>{Bounds=bounds;Activate();monitor=MonitorAt(PointToClient(MousePosition));Invalidate();};
-            FormClosed+=(s,e)=>tips.Dispose();
+            ActionButton("Close","","Закрыть  ·  Esc",Close);
+            bar.ResumeLayout(true);
+        }
+        void Divide() {
+            bar.Controls.Add(new Control{Width=1,Height=Px(22),BackColor=Color.FromArgb(204,197,184),Margin=new Padding(Px(5),Px(8),Px(5),0)});
         }
         int Px(int size){return (int)Math.Round(size*scale);}
-        static void Tick(Button button,bool on){
-            button.BackColor=on?Black:Paper;button.ForeColor=on?Paper:Black;
-            button.Text=(on?"✓ ":"○ ")+button.Text.Substring(2);
-        }
-        Button ActionButton(string text,string tip,Action action,bool primary=false) {
-            var b=new Button{FlatStyle=FlatStyle.Flat,TabStop=false,Text=action==null && video?"○ "+text:text,
-                Font=Font,Width=Px(Math.Max(36,text.Length*9+(video?34:18))),Height=Px(36),
-                ForeColor=primary?Color.White:Black,BackColor=primary?Red:Paper,Margin=new Padding(Px(1)),
-                Cursor=Cursors.Hand,AccessibleName=tip};
-            b.FlatAppearance.BorderSize=0;
-            if(action!=null)b.Click+=(s,e)=>action();
+        static void Tick(SnapButton b,bool value){b.Selected=value;b.Invalidate();}
+        SnapButton ActionButton(string glyph,string text,string tip,Action action,bool primary=false) {
+            var b=new SnapButton{Glyph=glyph,Primary=primary,Text=text,Font=Font,
+                Width=text.Length==0?Px(36):TextRenderer.MeasureText(text,Font).Width+Px(48),
+                Height=Px(36),Margin=new Padding(Px(1)),Cursor=Cursors.Hand,AccessibleName=tip};
+            if(action!=null)b.Click+=(s,e)=>{CommitText();if(glyph!="Weight" && glyph!="Color")CloseOptions();action();};
             bar.Controls.Add(b);tips.SetToolTip(b,tip);return b;
         }
         void Pick(InkTool next) {
-            CommitText();tool=next;
-            for(int i=0;i<tools.Count;i++){
-                tools[i].BackColor=i==(int)tool?Black:Paper;
-                tools[i].ForeColor=i==(int)tool?Paper:Black;
-            }
+            CommitText();CloseOptions();tool=next;
+            for(int i=0;i<tools.Count;i++)Tick(tools[i],i==(int)tool);
             Focus();
+        }
+        void CloseOptions(){
+            if(options!=null){options.Dispose();options=null;slider=null;}
+        }
+        void ShowOptions(bool size){
+            bool same=options!=null && (slider!=null)==size;
+            CloseOptions();
+            if(same)return;
+            options=new PaperStrip{Padding=new Padding(Px(5)),AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                WrapContents=false,Cursor=Cursors.Default};
+            if(size){
+                slider=new StrokeSlider{Value=stroke,Changed=SetWeight,Size=new Size(Px(215),Px(36)),Margin=Padding.Empty};
+                options.Controls.Add(slider);
+            }else {
+                for(int i=0;i<BrushPrefs.Palette.Length;i++){
+                    int choice=i;
+                    var sample=new SnapButton{Sample=BrushPrefs.Palette[i],Glyph="Color",Selected=i==color,
+                        Size=new Size(Px(32),Px(32)),Margin=new Padding(1),Cursor=Cursors.Hand};
+                    sample.Click+=(s,e)=>{color=choice;swatch.Sample=sample.Sample;swatch.Invalidate();CloseOptions();Focus();};
+                    options.Controls.Add(sample);
+                }
+            }
+            Controls.Add(options);
+            var anchor=size?weight:swatch;
+            int x=bar.Left+anchor.Left+anchor.Width/2-options.Width/2;
+            int y=bar.Bottom+Px(6);
+            if(y+options.Height>monitor.Bottom)y=bar.Top-Px(6)-options.Height;
+            options.Location=new Point(Math.Max(monitor.Left,Math.Min(x,monitor.Right-options.Width)),y);
+            options.BringToFront();
+        }
+        void SetWeight(int n){
+            stroke=Math.Max(1,Math.Min(16,n));
+            if(weight!=null){weight.Thickness=stroke;weight.Invalidate();}
+            if(slider!=null){slider.Value=stroke;slider.Invalidate();}
+        }
+        protected override void OnMouseWheel(MouseEventArgs e) {
+            if(!video && !area.IsEmpty && !dragging && !editor.Visible){
+                SetWeight(stroke+Math.Sign(e.Delta)*Math.Max(1,Math.Abs(e.Delta)/120));
+                if(slider==null)ShowOptions(true);
+            }else base.OnMouseWheel(e);
         }
         Rectangle MonitorAt(Point p) {
             var screen=Screen.FromPoint(new Point(p.X+desktop.X,p.Y+desktop.Y)).Bounds;
             screen.Offset(-desktop.X,-desktop.Y);return screen;
         }
         void PositionBar() {
+            BuildBar();
             monitor=MonitorAt(new Point(area.Left+area.Width/2,area.Top+area.Height/2));
             bar.MaximumSize=new Size(monitor.Width,0);
             bar.Visible=true;
@@ -202,29 +257,88 @@ namespace Korovai {
             }
             return result;
         }
+        // WinForms exposes only the bounding box in PaintEventArgs. Keep the real
+        // update strips so a diagonal drag doesn't repaint the whole selection.
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetUpdateRgn(IntPtr window,IntPtr region,bool erase);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int x,int y,int r,int b);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        RectangleF[] strips;
+        protected override void WndProc(ref Message m) {
+            if(m.Msg!=15 || !dragging || m.WParam!=IntPtr.Zero){base.WndProc(ref m);return;}
+            IntPtr handle=CreateRectRgn(0,0,0,0);
+            try {
+                if(handle!=IntPtr.Zero && GetUpdateRgn(m.HWnd,handle,false)==3) {
+                    using(var region=Region.FromHrgn(handle))
+                    using(var identity=new Matrix())strips=region.GetRegionScans(identity);
+                }
+                base.WndProc(ref m);
+            } finally {
+                strips=null;
+                if(handle!=IntPtr.Zero)DeleteObject(handle);
+            }
+        }
+        Rectangle Plaque(Rectangle r) {
+            return new Rectangle(r.Left,r.Top>=monitor.Top+Px(30)?r.Top-Px(29):r.Top+3,Px(115),Px(26));
+        }
+        Rectangle Guide {
+            get{return new Rectangle(monitor.Left+(monitor.Width-Px(620))/2,monitor.Top+Px(34),Px(620),Px(44));}
+        }
+        internal static Region Damage(Rectangle before,Rectangle after) {
+            var outer=Rectangle.Inflate(before,5,5);
+            var result=new Region(outer);
+            result.Union(Rectangle.Inflate(after,5,5));
+            var common=Rectangle.Intersect(before,after);
+            if(common.Width>10 && common.Height>10)result.Exclude(Rectangle.Inflate(common,-5,-5));
+            return result;
+        }
+        void RedrawChange(Rectangle before) {
+            if(before==area)return;
+            using(var damage=Damage(before,area)) {
+                damage.Union(before.IsEmpty?Guide:Plaque(before));
+                damage.Union(area.IsEmpty?Guide:Plaque(area));
+                Invalidate(damage);
+            }
+        }
+        void Backdrop(Graphics g,Rectangle clip,Brush shade) {
+            if(clip.Width<=0 || clip.Height<=0)return;
+            if(clip==ClientRectangle)g.DrawImageUnscaled(image,0,0);
+            else {
+                if(texture==null)texture=new TextureBrush(image,WrapMode.Clamp);
+                g.FillRectangle(texture,clip);
+            }
+            if(area.Contains(clip))return;
+            if(!area.IntersectsWith(clip)){g.FillRectangle(shade,clip);return;}
+            var clear=Rectangle.Intersect(clip,area);
+            if(clear.Top>clip.Top)g.FillRectangle(shade,clip.X,clip.Y,clip.Width,clear.Top-clip.Top);
+            if(clear.Bottom<clip.Bottom)g.FillRectangle(shade,clip.X,clear.Bottom,clip.Width,clip.Bottom-clear.Bottom);
+            if(clear.Left>clip.Left)g.FillRectangle(shade,clip.Left,clear.Top,clear.Left-clip.Left,clear.Height);
+            if(clear.Right<clip.Right)g.FillRectangle(shade,clear.Right,clear.Top,clip.Right-clear.Right,clear.Height);
+        }
         protected override void OnPaint(PaintEventArgs e) {
             var g=e.Graphics;
-            g.DrawImageUnscaled(image,0,0);
             using(var shade=new SolidBrush(Color.FromArgb(116,0,0,0))) {
-                var clip=g.Save();g.ExcludeClip(area);g.FillRectangle(shade,ClientRectangle);g.Restore(clip);
+                if(strips==null || strips.Length>40)Backdrop(g,e.ClipRectangle,shade);
+                else foreach(var part in strips)Backdrop(g,Rectangle.Round(part),shade);
             }
             if(area.IsEmpty){
                 string msg=(video?"k.record":"k.snap")+"     Выделите область   ·   Двойной щелчок — весь экран   ·   Esc — отмена";
-                var box=new Rectangle(monitor.Left+(monitor.Width-Px(620))/2,monitor.Top+Px(34),Px(620),Px(44));
+                var box=Guide;
                 using(var fill=new SolidBrush(Paper))g.FillRectangle(fill,box);
                 TextRenderer.DrawText(g,msg,Font,box,Black,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
                 return;
             }
-            var saved=g.Save();g.SetClip(area,CombineMode.Intersect);
-            foreach(var mark in marks)mark.Draw(g,image);
-            if(draft!=null && !editor.Visible)draft.Draw(g,image);
-            g.Restore(saved);
+            if(marks.Count>0 || draft!=null) {
+                var saved=g.Save();g.SetClip(area,CombineMode.Intersect);
+                foreach(var mark in marks)mark.Draw(g,image);
+                if(draft!=null && !editor.Visible)draft.Draw(g,image);
+                g.Restore(saved);
+            }
             using(var pen=new Pen(Red,2))g.DrawRectangle(pen,area);
             foreach(int x in new[]{area.Left,area.Right})
                 foreach(int y in new[]{area.Top,area.Bottom})
                     g.FillRectangle(Brushes.White,x-3,y-3,7,7);
             string size=area.Width+" × "+area.Height;
-            var plaque=new Rectangle(area.Left,area.Top>=monitor.Top+Px(30)?area.Top-Px(29):area.Top+3,Px(115),Px(26));
+            var plaque=Plaque(area);
             g.FillRectangle(Brushes.Black,plaque);
             TextRenderer.DrawText(g,size,Font,plaque,Paper,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
         }
@@ -235,6 +349,7 @@ namespace Korovai {
             return x|y;
         }
         protected override void OnMouseDown(MouseEventArgs e) {
+            CloseOptions();
             if(e.Button==MouseButtons.Right){if(area.IsEmpty)Close();else ResetArea();return;}
             if(e.Button!=MouseButtons.Left)return;
             if(editor.Visible){CommitText();return;}
@@ -245,7 +360,7 @@ namespace Korovai {
             selecting=resize==0 && !area.Contains(origin);
             if(selecting){ResetArea();monitor=MonitorAt(origin);}
             else if(resize==0 && tool!=InkTool.Move) {
-                draft=new Mark{Ink=palette[color],Tool=tool,Width=Px(stroke)};
+                draft=new Mark{Ink=BrushPrefs.Palette[color],Tool=tool,Width=stroke};
                 draft.Points.Add(origin);
                 if(tool==InkTool.Text) {
                     editor.Font=new Font("Segoe UI",draft.Width*3+11,FontStyle.Bold,GraphicsUnit.Pixel);
@@ -259,7 +374,7 @@ namespace Korovai {
                     Commit();return;
                 }
             }
-            dragging=true;Capture=true;bar.Visible=false;Invalidate();
+            dragging=true;Capture=true;bar.Visible=false;
         }
         protected override void OnMouseMove(MouseEventArgs e) {
             if(!dragging) {
@@ -270,31 +385,39 @@ namespace Korovai {
                 return;
             }
             var p=new Point(Math.Min(Width,Math.Max(0,e.X)),Math.Min(Height,Math.Max(0,e.Y)));
+            var before=area;
             if(selecting)area=Mark.Bounds(origin,p);
             else if(resize!=0)area=Mark.Bounds(
                 new Point((resize&1)>0?p.X:initial.Left,(resize&4)>0?p.Y:initial.Top),
                 new Point((resize&2)>0?p.X:initial.Right,(resize&8)>0?p.Y:initial.Bottom));
             else if(draft!=null) {
+                Point last=draft.Points[draft.Points.Count-1];
+                if(last==p)return;
                 if(tool!=InkTool.Pen && draft.Points.Count>1)draft.Points.RemoveAt(1);
                 draft.Points.Add(p);
+                var changed=Mark.Bounds(last,p);
+                if(tool!=InkTool.Pen)changed=Rectangle.Union(changed,Mark.Bounds(origin,p));
+                int pad=tool==InkTool.Arrow?draft.Width*6:draft.Width+2;
+                Invalidate(Rectangle.Inflate(changed,pad,pad));return;
             } else {
                 area.Location=new Point(Math.Max(0,Math.Min(Width-area.Width,initial.X+p.X-origin.X)),
                     Math.Max(0,Math.Min(Height-area.Height,initial.Y+p.Y-origin.Y)));
             }
-            Invalidate();
+            RedrawChange(before);
         }
         protected override void OnMouseUp(MouseEventArgs e) {
             if(!dragging || e.Button!=MouseButtons.Left)return;
             OnMouseMove(e);dragging=false;Capture=false;
             if(area.Width<3 || area.Height<3) {
-                if(!selecting)area=initial;else {ResetArea();return;}
+                if(!selecting){var small=area;area=initial;RedrawChange(small);}else {ResetArea();return;}
             }
             if(draft!=null)Commit();
-            PositionBar();Invalidate();
+            PositionBar();
         }
         void ResetArea() {
+            CloseOptions();
             marks.Clear();redo.Clear();draft=null;dragging=false;Capture=false;
-            editor.Visible=false;bar.Visible=false;area=Rectangle.Empty;Invalidate();
+            editor.Visible=false;bar.Visible=false;var before=area;area=Rectangle.Empty;RedrawChange(before);
         }
         void Commit() {marks.Add(draft);draft=null;redo.Clear();Invalidate();}
         void CommitText() {
@@ -309,6 +432,14 @@ namespace Korovai {
             if(marks.Count==0)return;
             redo.Push(marks[marks.Count-1]);marks.RemoveAt(marks.Count-1);Invalidate();
         }
+        internal void CopySelection() {
+            if(!video && !IsDisposed && Visible && Enabled && DialogResult==DialogResult.None)Accept();
+        }
+        internal Action<Bitmap> CopyImage=ToClipboard;
+        static void ToClipboard(Bitmap bitmap) {
+            var data=new DataObject();data.SetImage(bitmap);
+            Clipboard.SetDataObject(data,true,8,30);
+        }
         void Accept() {
             if(dragging || area.IsEmpty)return;
             CommitText();
@@ -316,10 +447,7 @@ namespace Korovai {
                 if(area.Width<16 || area.Height<16){MessageBox.Show(this,"Выделите область хотя бы 16 × 16 пикселей.");return;}
             } else {
                 try {
-                    using(var bitmap=Render(image,area,marks)){
-                        var data=new DataObject();data.SetImage(bitmap);
-                        Clipboard.SetDataObject(data,true,8,30);
-                    }
+                    using(var bitmap=Render(image,area,marks))CopyImage(bitmap);
                 }catch(Exception){MessageBox.Show(this,"Не удалось скопировать. Сохраните снимок через Ctrl + S.");return;}
             }
             DialogResult=DialogResult.OK;
@@ -339,7 +467,7 @@ namespace Korovai {
                 if(keys==Keys.Escape){editor.Text="";CommitText();return true;}
                 return base.ProcessCmdKey(ref msg,keys);
             }
-            if(keys==Keys.Escape){Close();return true;}
+            if(keys==Keys.Escape){if(options!=null)CloseOptions();else Close();return true;}
             if(dragging)return true;
             if(keys==(Keys.Control|Keys.A)){ResetArea();area=MonitorAt(PointToClient(MousePosition));PositionBar();Invalidate();return true;}
             if(keys==Keys.Enter || (!video && keys==(Keys.Control|Keys.C))){Accept();return true;}

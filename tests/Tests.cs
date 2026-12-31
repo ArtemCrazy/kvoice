@@ -187,7 +187,58 @@ namespace Korovai {
             public bool Muted {get{return muted;}set{muted=value;writes++;}}
             public void Dispose(){}
         }
+        static void RepeatSnap(ScreenTools controller,IntPtr hotkeyWindow,int code) {
+            using(var source=new Bitmap(900,560))
+            using(var pick=new Selection(source,new Rectangle(0,0,900,560),false,new Settings()))
+            using(var guard=new System.Windows.Forms.Timer{Interval=2000}) {
+                pick.Opacity=0;
+                int copies=0;
+                bool marked=false;
+                pick.CopyImage=b=>{
+                    copies++;
+                    marked=b.Width==380 && b.Height==240 && b.GetPixel(120,120).R>180;
+                };
+                guard.Tick+=(s,e)=>pick.Close();
+                Exception failure=null;
+                pick.Shown+=(s,e)=>{
+                    try {
+                    guard.Start();
+                    var h=pick.Handle;
+                    SendMessage(h,0x201,(IntPtr)1,(IntPtr)(100+100*65536));
+                    SendMessage(h,0x202,IntPtr.Zero,(IntPtr)(480+340*65536));
+                    SendMessage(h,0x20A,(IntPtr)(120*65536),IntPtr.Zero);
+                    var box=pick.Controls.OfType<PaperStrip>().SelectMany(strip=>strip.Controls.OfType<SnapButton>()).First(b=>b.Glyph=="Pen");
+                    box.PerformClick();
+                    SendMessage(h,0x201,(IntPtr)1,(IntPtr)(180+180*65536));
+                    SendMessage(h,0x202,IntPtr.Zero,(IntPtr)(260+260*65536));
+                    SendMessage(hotkeyWindow,0x312,(IntPtr)code,IntPtr.Zero);
+                    } catch(Exception error){failure=error;pick.Close();}
+                };
+                var result=controller.Choose(pick);
+                if(failure!=null)throw failure;
+                Check(pick.BrushSettings.Thickness==4,"mouse wheel adjusts stroke");
+                Check(result==System.Windows.Forms.DialogResult.OK && copies==1 && marked,
+                    "repeat registered shortcut copies one annotated selection");
+            }
+        }
         static void ScreenTests() {
+            var folder=Path.Combine(".build","brush-"+Guid.NewGuid().ToString("N"));
+            try {
+                var brush=BrushPrefs.Load(folder);
+                Check(brush.Thickness==3 && brush.ColorIndex==0,"brush defaults");
+                brush.Thickness=9;brush.ColorIndex=3;brush.Save(folder);
+                var restored=BrushPrefs.Load(folder);
+                Check(restored.Thickness==9 && restored.ColorIndex==3,"brush persists across sessions");
+                File.WriteAllText(Path.Combine(folder,"brush.txt"),"2147483647,-1");
+                Check(BrushPrefs.Load(folder).Thickness==3,"ignore invalid brush settings");
+            } finally {
+                File.Delete(Path.Combine(folder,"brush.txt"));
+                if(Directory.Exists(folder))Directory.Delete(folder);
+            }
+            using(var damage=Selection.Damage(new Rectangle(10,10,100,80),new Rectangle(10,10,120,90))) {
+                Check(damage.IsVisible(110,45) && damage.IsVisible(128,45) && damage.IsVisible(78,98)
+                    && !damage.IsVisible(40,40),"drag invalidates edges but leaves the interior alone");
+            }
             var rect=Mark.Bounds(new System.Drawing.Point(205,135),new System.Drawing.Point(40,22));
             Check(rect==new Rectangle(40,22,165,113) && ScreenMovie.Even(rect)==new Rectangle(40,22,164,112),"reverse drag and H.264 dimensions");
             using(var bmp=new Bitmap(300,200)){
@@ -366,13 +417,19 @@ namespace Korovai {
                 int toggles=0;
                 int routed=99;
                 var combo=new Settings{Mods=7,Key=121,Smart=true,StyleKeys=new[]{0,7*256+119,7*256+120,0,0},SnapKey=7*256+115,VideoKey=7*256+116};
-                using(var shortcut=new Shortcut(HwndSource.FromHwnd(handle),index=>{toggles++;routed=index;})) {
+                var screenController=new ScreenTools();
+                using(var shortcut=new Shortcut(HwndSource.FromHwnd(handle),index=>{
+                    toggles++;routed=index;
+                    if(index==Shortcut.Snap)screenController.CopySelection();
+                })) {
                     Check(shortcut.Bind(combo)==null && shortcut.Bind(new Settings{Mods=2,Key=86})!=null,"hotkey registration and Ctrl+V protection");
                     panel.Window.Hide();
                     for(int i=0;i<12;i++) SendMessage(handle,0x312,(IntPtr)(7*256+121),IntPtr.Zero);
                     Check(toggles==12 && routed==-1 && !combo.ForStyle(routed).Smart,"main combination always stays offline");
                     SendMessage(handle,0x312,(IntPtr)combo.SnapKey,IntPtr.Zero);
                     Check(routed==Shortcut.Snap,"screen capture shortcut");
+                    if(Environment.GetEnvironmentVariable("KVOICE_TEST_SNAP")=="1")
+                        RepeatSnap(screenController,handle,combo.SnapKey);
                     SendMessage(handle,0x312,(IntPtr)combo.VideoKey,IntPtr.Zero);
                     Check(routed==Shortcut.Video,"screen recording shortcut");
                     combo.VideoKey=combo.SnapKey;
