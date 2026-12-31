@@ -152,10 +152,7 @@
  <Border BorderThickness="1" BorderBrush="#BBB5AA" Background="#F3EFE6">
   <StackPanel Margin="26,0">
    <Grid Name="Header" Background="Transparent" Height="70">
-    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-     <TextBlock FontFamily="Georgia" FontSize="38" FontWeight="Bold" FontStyle="Italic" VerticalAlignment="Center" Margin="0,0,14,3">К</TextBlock>
-     <TextBlock Name="ProductName" VerticalAlignment="Center" FontFamily="Georgia" FontWeight="Bold" FontSize="26"><Run Text="k"/><Run Text="." Foreground="{StaticResource Red}"/><Run Text="tools"/></TextBlock>
-    </StackPanel>
+    <TextBlock Name="ProductName" VerticalAlignment="Center" HorizontalAlignment="Left" FontFamily="Georgia" FontWeight="Bold" FontSize="30"><Run Text="K" FontStyle="Italic"/><Run Text="." Foreground="{StaticResource Red}"/><Run Text="tools"/></TextBlock>
     <Button Name="Hide" ToolTip="Свернуть в трей" AutomationProperties.Name="Свернуть в трей" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="10" Margin="0,0,-8,0">
      <Path Data="M0,0 L13,13 M13,0 L0,13" Stroke="#121212" StrokeThickness="1.6"/>
     </Button>
@@ -175,11 +172,11 @@
      <Border Grid.Column="4" Name="VideoMark" BorderThickness="0,0,0,3">
       <Button Name="VideoTab" Content="Видеозапись" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Grid.Column="6" Name="GeneralMark" BorderThickness="0,0,0,3">
-      <Button Name="GeneralTab" Content="Настройки" Style="{StaticResource TabLink}"/>
+     <Border Grid.Column="6" Name="SwitchMark" BorderThickness="0,0,0,3">
+      <Button Name="SwitchTab" Content="Раскладка" Style="{StaticResource TabLink}"/>
      </Border>
-     <Border Grid.Column="8" Name="AboutMark" BorderThickness="0,0,0,3">
-      <Button Name="AboutTab" Content="Об авторе" Style="{StaticResource TabLink}"/>
+     <Border Grid.Column="8" Name="GeneralMark" BorderThickness="0,0,0,3">
+      <Button Name="GeneralTab" Content="Настройки" Style="{StaticResource TabLink}"/>
      </Border>
     </Grid>
    </Grid>
@@ -237,6 +234,25 @@
        <TextBlock Text="Вставлять текст автоматически" Style="{StaticResource label}"/>
        <CheckBox Name="Paste" HorizontalAlignment="Right" AutomationProperties.Name="Вставлять текст автоматически"/>
       </Grid>
+     </StackPanel>
+     <StackPanel Name="Switch" Visibility="Collapsed" Margin="0,17,0,10">
+      <TextBlock Text="Исправить раскладку" Style="{StaticResource label}"/>
+      <Grid Margin="0,8,0,6">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <ComboBox Name="SwitchMod" AutomationProperties.Name="Модификатор раскладки"/>
+       <TextBlock Grid.Column="1" Text="+" VerticalAlignment="Center" Margin="12,0" FontSize="17"/>
+       <ComboBox Grid.Column="2" Name="SwitchKey" AutomationProperties.Name="Клавиша раскладки"/>
+      </Grid>
+      <TextBlock Text="Выделите текст или поставьте курсор после слова и нажмите сочетание. Например, ghbdtn → привет." Style="{StaticResource hint}" TextWrapping="Wrap"/>
+      <Border Margin="0,14" Height="1" Background="{StaticResource Line}"/>
+      <Grid><TextBlock Text="Исправлять после пробела" Style="{StaticResource label}"/><CheckBox Name="AutoLayout" HorizontalAlignment="Right" AutomationProperties.Name="Исправлять после пробела"/></Grid>
+      <TextBlock Name="LayoutHint" Style="{StaticResource hint}" TextWrapping="Wrap" Margin="0,5,0,14"/>
+      <TextBlock Text="Не исправлять автоматически" Style="{StaticResource label}"/>
+      <TextBox Name="LayoutWords" Margin="0,6,0,4" AutomationProperties.Name="Слова через запятую"/>
+      <TextBlock Text="Введите слова через запятую." Style="{StaticResource hint}"/>
+      <TextBlock Text="Пропускать программы" Style="{StaticResource label}" Margin="0,12,0,0"/>
+      <TextBox Name="LayoutApps" Margin="0,6,0,4" AutomationProperties.Name="Программы через запятую"/>
+      <TextBlock Text="Например, Code.exe, Telegram.exe" Style="{StaticResource hint}"/>
      </StackPanel>
      <StackPanel Name="General" Visibility="Collapsed" Margin="0,20,0,10">
       <Grid>
@@ -391,6 +407,9 @@
    <Border BorderThickness="0,1,0,0" BorderBrush="#C9C4B9" Margin="0,11,0,0" Padding="0,12,0,16">
     <DockPanel>
      <Button Name="Save" Content="Готово" DockPanel.Dock="Right" Style="{StaticResource primary}" MinWidth="106"/>
+     <Border Name="AboutMark" DockPanel.Dock="Right" BorderThickness="0,0,0,2" Margin="0,0,20,0">
+      <Button Name="AboutTab" Content="Об авторе" FontSize="13" Style="{StaticResource TabLink}"/>
+     </Border>
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
       <StackPanel Name="Brand" Orientation="Horizontal">
       <Grid Name="ModuleIcon" Width="20" Height="20" Margin="0,3,7,0" VerticalAlignment="Center" IsHitTestVisible="False">
@@ -403,6 +422,7 @@
          <Setter Property="StrokeEndLineCap" Value="Round"/>
         </Style>
        </Grid.Resources>
+       <Path Name="SwitchSymbol" Visibility="Collapsed" Data="M2,6 H18 L14,2 M18,14 H2 L6,18"/>
        <Path Name="VoiceSymbol" Data="M7,4 A3,3 0 0 1 13,4 L13,9 A3,3 0 0 1 7,9 Z M4,8.5 L4,9 A6,6 0 0 0 16,9 L16,8.5 M10,15 L10,19 M7,19 L13,19"/>
        <Path Name="ScreenSymbol" Visibility="Collapsed" Data="M2,7 V3 H6 M14,3 H18 V7 M18,13 V17 H14 M6,17 H2 V13 M6,7 H14 V13 H6 Z"/>
        <Path Name="VideoSymbol" Visibility="Collapsed" Data="M4,4 H11 Q13,4 13,6 V14 Q13,16 11,16 H4 Q2,16 2,14 V6 Q2,4 4,4 Z M13,8 L18.5,5 V15 L13,12 Z"/>

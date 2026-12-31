@@ -99,11 +99,11 @@ namespace Korovai {
             var module=panel.Get<System.Windows.Documents.Run>("Module");
             var voiceTabs=panel.Get<StackPanel>("VoiceTabs");
             var logo=string.Concat(panel.Get<TextBlock>("ProductName").Inlines.OfType<System.Windows.Documents.Run>().Select(r=>r.Text));
-            Check(panel.Window.Title=="k.tools" && logo=="k.tools" &&
+            Check(panel.Window.Title=="k.tools" && logo=="K.tools" &&
                 voiceTabs.IsVisible && module.Text=="voice","k.tools and dictation navigation");
-            var header=(StackPanel)panel.Get<Grid>("Header").Children[0];
-            Check(header.Children.Count==2 && header.Children.OfType<TextBlock>().Count()==2 &&
-                panel.Get<System.Windows.Shapes.Path>("VoiceSymbol").IsVisible,"plain K header and dictation symbol in footer");
+            var header=panel.Get<Grid>("Header");
+            Check(header.Children.Count==2 && header.Children.OfType<TextBlock>().Count()==1 &&
+                panel.Get<System.Windows.Shapes.Path>("VoiceSymbol").IsVisible,"single K.tools header and dictation symbol in footer");
             panel.Get<Button>("ScreenTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Window.UpdateLayout();
             Check(panel.Get<StackPanel>("Screen").IsVisible && panel.Get<ComboBox>("SnapKey").Text=="S" &&
@@ -123,10 +123,33 @@ namespace Korovai {
             panel.Get<CheckBox>("VideoEnabled").IsChecked=false;
             panel.Window.UpdateLayout();
             Check(!panel.Get<ComboBox>("VideoMod").IsEnabled && panel.Modified(),"optional recording module");
+            panel.Get<Button>("SwitchTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            panel.Window.UpdateLayout();
+            Check(module.Text=="switch" && panel.Get<ComboBox>("SwitchKey").Text=="G" &&
+                panel.Get<CheckBox>("AutoLayout").IsChecked==false && panel.Get<System.Windows.Shapes.Path>("SwitchSymbol").IsVisible,"layout tab and manual default");
+            bool russian;int length;
+            Check(LayoutRules.Plan("Ghbdtn vbh!",true,false,"",out length,out russian)=="Привет мир!" && russian,"selected phrase");
+            Check(LayoutRules.Plan("one Руддщ ",false,true,"",out length,out russian)=="Hello " && !russian && length==6,"EN after space");
+            Check(LayoutRules.Plan("one ghbdtn ",false,true,"",out length,out russian)=="привет " && length==7 && russian,"RU after space");
+            Check(LayoutRules.Plan("one привет ",false,false,"",out length,out russian)=="ghbdtn ","manual reversal");
+            foreach(var sample in new[]{"ghbdtn","HELLO ","hello ","ghbdtn.com ","a@ghbdtn ","ghbdtn1 ","gHbdtn ","xyz "})
+                Check(LayoutRules.Plan(sample,false,true,"",out length,out russian)==null,"conservative auto layout "+sample);
+            Check(LayoutRules.Plan("ghbdtn ",false,true,"Test, Привет",out length,out russian)==null &&
+                  LayoutRules.Listed("Code.exe, Telegram.exe","telegram",true),"layout exceptions");
+            Check(LayoutRules.Plan("ghbdtn ",true,true,"",out length,out russian)==null &&
+                  LayoutRules.Plan(new string('x',4097),true,false,"",out length,out russian)==null,"never auto-replace selections or read large selections");
+            var legacy=Settings.Parse("{}");
+            Check(!legacy.AutoLayout && legacy.LayoutKey==256+'G',"safe layout defaults for existing users");
+            panel.Get<CheckBox>("AutoLayout").IsChecked=true;
+            panel.Get<TextBox>("LayoutApps").Text="Code.exe";
+            panel.Get<TextBox>("LayoutWords").Text="ghbdtn";
             panel.Get<Button>("GeneralTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Window.UpdateLayout();
             Check(module.Text=="tools" && !panel.Get<Grid>("ModuleIcon").IsVisible && !voiceTabs.IsVisible && panel.Get<CheckBox>("AutoStart").IsVisible &&
                 panel.Get<Button>("CheckUpdate").IsVisible,"general startup and updates page");
+            panel.Get<Button>("SwitchTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(panel.Get<CheckBox>("AutoLayout").IsChecked==true && panel.Get<TextBox>("LayoutApps").Text=="Code.exe" &&
+                panel.Get<TextBox>("LayoutWords").Text=="ghbdtn","layout drafts survive navigation");
             panel.Get<Button>("VoiceTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Get<Button>("HistoryTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.Window.UpdateLayout();
@@ -135,7 +158,7 @@ namespace Korovai {
                 panel.Get<CheckBox>("VideoEnabled").IsChecked==false,"secondary tabs preserve unsaved edits");
             panel.Reset();
             panel.Library(false);panel.Window.UpdateLayout();
-            var last=panel.Get<Button>("AboutTab");
+            var last=panel.Get<Button>("GeneralTab");
             var main=panel.Get<Grid>("MainTabs");
             Check(main.Children.Count==5 && main.ColumnDefinitions[1].ActualWidth>=6 &&
                 last.TranslatePoint(new System.Windows.Point(last.ActualWidth,0),panel.Window).X<478,"five main tabs fit with spacing");
@@ -444,7 +467,7 @@ namespace Korovai {
                 var handle=helper.EnsureHandle();
                 int toggles=0;
                 int routed=99;
-                var combo=new Settings{Mods=7,Key=121,Smart=true,StyleKeys=new[]{0,7*256+119,7*256+120,0,0},SnapKey=7*256+115,VideoKey=7*256+116};
+                var combo=new Settings{Mods=7,Key=121,Smart=true,StyleKeys=new[]{0,7*256+119,7*256+120,0,0},SnapKey=7*256+115,VideoKey=7*256+116,LayoutKey=7*256+117};
                 var screenController=new ScreenTools();
                 using(var shortcut=new Shortcut(HwndSource.FromHwnd(handle),index=>{
                     toggles++;routed=index;
@@ -454,6 +477,11 @@ namespace Korovai {
                     panel.Window.Hide();
                     for(int i=0;i<12;i++) SendMessage(handle,0x312,(IntPtr)(7*256+121),IntPtr.Zero);
                     Check(toggles==12 && routed==-1 && !combo.ForStyle(routed).Smart,"main combination always stays offline");
+                    SendMessage(handle,0x312,(IntPtr)combo.LayoutKey,IntPtr.Zero);
+                    Check(routed==Shortcut.Switch,"layout shortcut independent of dictation");
+                    combo.LayoutKey=combo.SnapKey;
+                    Check(shortcut.Bind(combo).Contains("Раскладка"),"reject duplicate layout and screenshot shortcuts");
+                    combo.LayoutKey=7*256+117;
                     SendMessage(handle,0x312,(IntPtr)combo.SnapKey,IntPtr.Zero);
                     Check(routed==Shortcut.Snap,"screen capture shortcut");
                     if(Environment.GetEnvironmentVariable("KVOICE_TEST_SNAP")=="1")

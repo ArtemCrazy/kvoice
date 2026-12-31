@@ -12,6 +12,7 @@
 #import "Updates.h"
 #import "Playback.h"
 #import "TextTools.h"
+#import "Layout.h"
 
 static tinyasr_models *models;
 static tinyasr_session *session;
@@ -179,6 +180,12 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     BOOL cancelled;
     NSString *lastError;
     NSButton *aboutTab,*tryMic;
+    NSButton *layoutTab,*autoLayout;
+    NSView *layoutView;
+    NSPopUpButton *layoutModifier,*layoutKey;
+    NSTextField *layoutWords,*layoutApps,*layoutHint;
+    NSTimer *layoutTimer;
+    int spacePID;
     NSView *about;
     struct timespec recordingStart;
     BOOL cancelPreview;
@@ -190,6 +197,7 @@ static NSTextField *field(NSView *view,NSRect rect,BOOL secret){
     int target;
 }
 - (void)handleHotKey:(UInt32)code;
+- (int)activePID;
 - (void)toggle:(int)selected;
 @end
 static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
@@ -202,6 +210,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 @implementation Dictation
 - (void)note:(NSString *)message {
     [wordmark setHidden:[message length]>0];[versionLabel setHidden:[message length]>0];
+    [aboutTab setHidden:[message length]>0];
     [status setHidden:![message length]];[status setStringValue:message];
     [tray.button setToolTip:[message length]?message:[@"k.voice " stringByAppendingString:installedVersion()]];
 }
@@ -211,11 +220,35 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [alert setMessageText:title];[alert setInformativeText:message];
     [alert runModal];
 }
+- (void)layoutTick:(id)sender {
+    if(busy || audio || !AXIsProcessTrusted()){spacePID=0;return;}
+    if(CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState,49)) {
+        if(!spacePID && !(CGEventSourceFlagsState(0)&0x1e0000))spacePID=[self activePID];
+    } else if(spacePID) {
+        int pid=spacePID;spacePID=0;
+        if(!(CGEventSourceFlagsState(0)&0x1e0000))replaceLayout(cfg,pid,YES);
+    }
+}
+- (void)configureLayout {
+    [layoutTimer invalidate];layoutTimer=nil;spacePID=0;
+    if([cfg[@"autoLayout"] boolValue])
+        layoutTimer=[NSTimer scheduledTimerWithTimeInterval:.025 target:self selector:@selector(layoutTick:) userInfo:nil repeats:YES];
+}
+- (NSUInteger)layoutCode {
+    NSInteger m=[layoutModifier indexOfSelectedItem];
+    return m>0?1+(m-1)*27+[layoutKey indexOfSelectedItem]:0;
+}
 - (void)handleHotKey:(UInt32)code {
     if(code==136 && escape && audio && !busy){cancelled=YES;[self toggle:-1];return;}
+    if(code>0 && code<=135 && bindings[code] && routes[code]==-2) {
+        if(busy || audio)return;
+        NSString *message=replaceLayout(cfg,[self activePID],NO);
+        if(message)[self note:message];
+        return;
+    }
     if(code>0 && code<=135 && bindings[code])[self toggle:routes[code]];
 }
-- (NSString *)bind:(NSUInteger)m code:(NSUInteger)k extras:(NSArray *)extra {
+- (NSString *)bind:(NSUInteger)m code:(NSUInteger)k extras:(NSArray *)extra layout:(NSUInteger)layout {
     NSString *unavailable=@"Сочетание занято. Выберите другое.";
     if(m>=5 || k>=27 || (m==3 && k==22))return unavailable;
     int desired[136]={0};
@@ -229,6 +262,10 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
         }
         desired[code]=(int)index+1;
     }
+    if(layout) {
+        if(layout>135 || layout==1+3*27+22 || desired[layout])return @"Сочетание для раскладки занято.";
+        desired[layout]=-2;
+    }
     EventHotKeyRef added[136]={0};
     for(UInt32 code=1;code<=135;code++) {
         if(!desired[code] || bindings[code])continue;
@@ -241,13 +278,13 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     for(int i=1;i<=135;i++){
         if(bindings[i] && !desired[i]){UnregisterEventHotKey(bindings[i]);bindings[i]=NULL;}
         if(added[i])bindings[i]=added[i];
-        routes[i]=desired[i]>0?desired[i]-1:-1;
+        routes[i]=desired[i]>0?desired[i]-1:desired[i];
     }
     return nil;
 }
 - (BOOL)bindSaved {
     BOOL enabled=[cfg[@"ai"] boolValue];
-    return [self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:enabled?savedKeys(cfg):nil]==nil;
+    return [self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:enabled?savedKeys(cfg):nil layout:[cfg[@"layoutCode"]?:@8 unsignedIntegerValue]]==nil;
 }
 - (void)show:(id)sender {
     if([window isVisible]) {
@@ -259,6 +296,13 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     styleNames=[(cfg[@"styleNames"]?:styles) mutableCopy];
     for(NSUInteger i=0;i<[styleNames count];i++)[drafts addObject:styleText(cfg,i)];
     [rules setString:cfg[@"dictionary"]?:@""];
+    NSUInteger lk=[cfg[@"layoutCode"]?:@8 unsignedIntegerValue];
+    if(lk>135)lk=0;
+    [layoutModifier selectItemAtIndex:lk?1+(lk-1)/27:0];
+    [layoutKey selectItemAtIndex:lk?(lk-1)%27:7];
+    [layoutWords setStringValue:cfg[@"layoutWords"]?:@""];
+    [layoutApps setStringValue:cfg[@"layoutApps"]?:@""];
+    [autoLayout setState:[cfg[@"autoLayout"] boolValue]];
     [historySwitch setState:![cfg[@"noHistory"] boolValue]];
     [self inputs];
     [modifier selectItemAtIndex:[cfg[@"mod"] integerValue]];
@@ -280,6 +324,9 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     if(sender!=mainTab)[self endPreview];
     [basic setHidden:sender!=mainTab];[advanced setHidden:sender!=aiTab];[about setHidden:sender!=aboutTab];
     [aboutTab setEnabled:sender!=aboutTab];
+    [layoutView setHidden:sender!=layoutTab];[layoutTab setEnabled:sender!=layoutTab];
+    if(sender==layoutTab)[layoutHint setStringValue:!AXIsProcessTrusted()?@"Разрешите доступ в «Универсальном доступе» macOS.":
+        hasPunto()?@"Punto Switcher активен. Доступна только ручная замена.":@"Автоматически исправляются только знакомые слова."];
     [mainTab setEnabled:sender!=mainTab];[aiTab setEnabled:sender!=aiTab];
     [wordsView setHidden:sender!=wordsTab];[historyView setHidden:sender!=historyTab];
     [wordsTab setEnabled:sender!=wordsTab];[historyTab setEnabled:sender!=historyTab];
@@ -501,7 +548,7 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     NSString *url=[endpoint stringValue], *value=[password stringValue];
     NSUInteger p=[provider indexOfSelectedItem], m=[modifier indexOfSelectedItem], k=[key indexOfSelectedItem];
     if(!replaceWords(@"",[rules string])){[self tab:wordsTab];[self note:@"Проверьте пары «слово = замена» и повторы."];return;}
-    NSString *conflict=[self bind:m code:k extras:[smart state]?styleKeys:nil];
+    NSString *conflict=[self bind:m code:k extras:[smart state]?styleKeys:nil layout:[self layoutCode]];
     if(conflict){[self note:conflict];return;}
     if(![value isEqualToString:secret] || ![url isEqualToString:cfg[@"url"]]) {
         if(!storeKey(url,value)) {
@@ -514,8 +561,11 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     cfg=@{@"mod":@(m),@"key":@(k),@"styleKeys":[styleKeys copy],@"lang":@([language indexOfSelectedItem]),@"paste":@([paste state]),@"noUpdates":@(![automatic state]),
           @"device":inputIDs[[inputDevice indexOfSelectedItem]],@"dictionary":[rules string],@"noHistory":@(![historySwitch state]),
           @"styleNames":[styleNames copy],
+          @"layoutCode":@([self layoutCode]),@"autoLayout":@([autoLayout state]),
+          @"layoutWords":[layoutWords stringValue],@"layoutApps":[layoutApps stringValue],
           @"ai":@([smart state]),@"style":@(selectedStyle),@"prompts":[drafts copy],@"provider":@(p),@"url":url,@"model":[model stringValue],@"hasKey":@([value length]>0)};
     [[NSUserDefaults standardUserDefaults] setObject:cfg forKey:@"preferences"];
+    [self configureLayout];
     [self note:@""];
     [window orderOut:nil];
 }
@@ -574,15 +624,19 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     [window setAppearance:[NSAppearance appearanceNamed:@"NSAppearanceNameAqua"]];
     [window setBackgroundColor:color(243,239,230)];
     NSView *v=[window contentView];
-    NSImageView *logo=[[NSImageView alloc] initWithFrame:NSMakeRect(24,397,44,44)];
-    [logo setImage:[[NSImage alloc] initWithContentsOfFile:iconFile]];
-    [v addSubview:logo];
-    [label(v,@"Голосовая диктовка",NSMakeRect(82,403,350,32),22) setFont:[NSFont fontWithName:@"Georgia-Bold" size:22] ?: [NSFont systemFontOfSize:22]];
+    NSTextField *logo=label(v,@"K.tools",NSMakeRect(22,397,350,42),30);
+    [logo setFont:[NSFont fontWithName:@"Georgia-Bold" size:30] ?: [NSFont boldSystemFontOfSize:30]];
+    NSMutableAttributedString *mark=[[logo attributedStringValue] mutableCopy];
+    [mark addAttribute:NSForegroundColorAttributeName value:color(231,59,44) range:NSMakeRange(1,1)];
+    [mark addAttribute:NSFontAttributeName value:[NSFont fontWithName:@"Georgia-BoldItalic" size:30] ?: [logo font] range:NSMakeRange(0,1)];
+    [logo setAttributedStringValue:mark];
     mainTab=button(v,@"Диктовка",NSMakeRect(12,354,92,34),self,@selector(tab:));
     aiTab=button(v,@"Стили ИИ",NSMakeRect(102,354,90,34),self,@selector(tab:));
     wordsTab=button(v,@"Словарь",NSMakeRect(190,354,86,34),self,@selector(tab:));
     historyTab=button(v,@"История",NSMakeRect(274,354,86,34),self,@selector(tab:));
-    aboutTab=button(v,@"Об авторе",NSMakeRect(358,354,96,34),self,@selector(tab:));
+    layoutTab=button(v,@"Раскладка",NSMakeRect(358,354,98,34),self,@selector(tab:));
+    aboutTab=button(v,@"Об авторе",NSMakeRect(226,19,110,34),self,@selector(tab:));
+    [aboutTab setHidden:YES];
     [self setupLibrary:v];
     basic=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];
     advanced=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];
@@ -602,6 +656,18 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     NSMutableArray *keys=[NSMutableArray array];[keys addObject:@"Пробел"];
     for(NSUInteger i=1;i<[letters length];i++)[keys addObject:[letters substringWithRange:NSMakeRange(i,1)]];
     key=popup(basic,keys,NSMakeRect(274,198,144,32));
+    layoutView=[[NSView alloc] initWithFrame:NSMakeRect(24,68,418,276)];[v addSubview:layoutView];
+    label(layoutView,@"Исправить выделение или последнее слово",NSMakeRect(0,249,418,24),15);
+    layoutModifier=popup(layoutView,@[@"Не назначено",@"⌃ Control + ⌥ Option",@"⌃ Control + ⌘ Command",@"⌥ Option + ⌘ Command",@"⇧ Shift + ⌘ Command",@"⌃ Control + ⇧ Shift + ⌘ Command"],NSMakeRect(0,211,270,32));
+    layoutKey=popup(layoutView,keys,NSMakeRect(274,211,144,32));
+    label(layoutView,@"Например, ghbdtn → привет или руддщ → hello.",NSMakeRect(0,185,418,22),13);
+    autoLayout=[NSButton checkboxWithTitle:@"Исправлять после пробела" target:nil action:NULL];
+    [autoLayout setFrame:NSMakeRect(0,151,418,28)];[layoutView addSubview:autoLayout];
+    layoutHint=label(layoutView,@"",NSMakeRect(0,125,418,24),13);
+    label(layoutView,@"Слова без автоисправления, через запятую",NSMakeRect(0,97,418,22),13);
+    layoutWords=field(layoutView,NSMakeRect(0,65,418,28),NO);
+    label(layoutView,@"Пропускать программы, например Safari, Telegram",NSMakeRect(0,36,418,22),13);
+    layoutApps=field(layoutView,NSMakeRect(0,4,418,28),NO);
     label(basic,@"Повторное нажатие завершает запись. Esc отменяет её.",NSMakeRect(0,168,418,24),13);
     label(basic,@"Язык речи",NSMakeRect(0,127,160,24),15);
     language=popup(basic,@[@"Русский",@"English"],NSMakeRect(228,124,190,32));
@@ -647,7 +713,12 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
     EventTypeSpec type={0x6b657962,5}; // kEventClassKeyboard, kEventHotKeyPressed
     OSStatus hook=InstallEventHandler(GetApplicationEventTarget(),hotkey,1,&type,(__bridge void *)self,NULL);
     BOOL bound=!hook && [self bindSaved];
-    if(!bound && !hook)[self bind:[cfg[@"mod"] unsignedIntegerValue] code:[cfg[@"key"] unsignedIntegerValue] extras:nil];
+    if(!bound && !hook) {
+        NSUInteger m=[cfg[@"mod"] unsignedIntegerValue], k=[cfg[@"key"] unsignedIntegerValue];
+        if([self bind:m code:k extras:[cfg[@"ai"] boolValue]?savedKeys(cfg):nil layout:0])
+            [self bind:m code:k extras:nil layout:0];
+    }
+    [self configureLayout];
     if(first || !bound) [self show:nil];
     [NSTimer scheduledTimerWithTimeInterval:86400 target:self selector:@selector(checkDaily:) userInfo:nil repeats:YES];
     [self checkDaily:nil];
@@ -667,6 +738,10 @@ static OSStatus hotkey(EventHandlerCallRef call,EventRef event,void *context) {
 }
 
 - (BOOL)modified {
+    if([window isVisible] && ([self layoutCode]!=[cfg[@"layoutCode"]?:@8 unsignedIntegerValue] ||
+        [autoLayout state]!=[cfg[@"autoLayout"] boolValue] ||
+        ![[layoutWords stringValue] isEqualToString:cfg[@"layoutWords"]?:@""] ||
+        ![[layoutApps stringValue] isEqualToString:cfg[@"layoutApps"]?:@""]))return YES;
     if([window isVisible] && (![styleNames isEqualToArray:cfg[@"styleNames"]?:styles] ||
         ![[rules string] isEqualToString:cfg[@"dictionary"]?:@""] ||
         ![inputIDs[[inputDevice indexOfSelectedItem]] isEqualToString:cfg[@"device"]?:@""] ||
@@ -957,6 +1032,7 @@ int main(int argc,char **argv) {
             for(int i=0;i<150 && parent>1 && getppid()==parent;i++)usleep(100000);
         }
         if(argc==2 && !strcmp(argv[1],"--check-model")) {
+            if(!testLayout())return 4;
             NSString *path=[[NSBundle mainBundle] resourcePath];
             char err[512]={0};
             tinyasr_models *test=tinyasr_load_file([[path stringByAppendingPathComponent:@"asr.tzf"] fileSystemRepresentation],

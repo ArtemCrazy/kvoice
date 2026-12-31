@@ -11,6 +11,7 @@ res="$app/Contents/Resources"
 bin="$app/Contents/MacOS"
 mkdir -p "$res" "$bin"
 cp macos/Info.plist "$app/Contents/"
+cp models/layout.txt "$res/"
 cp macos/AppIcon.icns update.cer sounds/{start,stop}.wav LICENSE licenses/{Rust-MIT,Silero-VAD}.txt "$res/"
 shasum -a 256 -c models/SHA256SUMS
 gzip -dc models/en-ru-uk.tzf.gz > "$res/asr.tzf"

@@ -26,8 +26,22 @@ namespace Korovai {
         struct Input {
             [FieldOffset(0)] internal int type;
             [FieldOffset(8)] internal ushort vk;
+            [FieldOffset(10)] internal ushort scan;
             [FieldOffset(12)] internal int flags;
-            internal Input(ushort key, bool up) {type=1; vk=key; flags=up?2:0;}
+            internal Input(ushort key, bool up) {type=1; vk=key; scan=0; flags=up?2:0;}
+        }
+        internal static bool TypeText(string text) {
+            var inputs=new Input[text.Length*2];
+            for(int i=0;i<text.Length;i++) {
+                inputs[2*i]=new Input(0,false){scan=text[i],flags=4};
+                inputs[2*i+1]=new Input(0,true){scan=text[i],flags=6};
+            }
+            return SendInput((uint)inputs.Length,inputs,40)==inputs.Length;
+        }
+        internal static bool SpaceDown {get{return GetAsyncKeyState(32)<0;}}
+        internal static bool SameEditor(IntPtr window,IntPtr focus) {
+            var info=new GuiInfo{size=Marshal.SizeOf(typeof(GuiInfo))};
+            return GetGUIThreadInfo(0,ref info) && CanPaste(window,focus,GetForegroundWindow(),info.focus,info.flags);
         }
         readonly HwndSource source;
         readonly Action<int> toggle;
@@ -43,7 +57,7 @@ namespace Korovai {
             return ((mods&2)>0?"Ctrl + ":"") + ((mods&1)>0?"Alt + ":"") + ((mods&4)>0?"Shift + ":"") +
                 (vk==32?"Пробел":vk>=112?"F"+(vk-111):((char)vk).ToString());
         }
-        internal const int Snap=-4, Video=-3;
+        internal const int Switch=-5, Snap=-4, Video=-3;
         const int EscapeId=3000;
         internal Action Cancel;
         bool escape;
@@ -55,6 +69,7 @@ namespace Korovai {
             escape=false;
         }
         internal static string RouteName(Settings config,int route) {
+            if(route==Switch)return "Раскладка";
             if(route==Snap)return "Снимок экрана";
             if(route==Video)return "Запись экрана";
             if(route<0)return "Диктовка";
@@ -62,10 +77,10 @@ namespace Korovai {
         }
         internal string Bind(Settings config) {
             var next=new Dictionary<int,int>();
-            for(int style=Snap;style<(config.Smart?config.Count:0);style++){
+            for(int style=Switch;style<(config.Smart?config.Count:0);style++){
                 if(style==-2)continue;
                 if((style==Snap && !config.SnapEnabled) || (style==Video && !config.VideoEnabled))continue;
-                int code=style==Snap?config.SnapKey:style==Video?config.VideoKey:
+                int code=style==Switch?config.LayoutKey:style==Snap?config.SnapKey:style==Video?config.VideoKey:
                     style==-1?config.Mods*256+config.Key:config.StyleKey(style);
                 if(style!=-1 && code==0)continue;
                 int mods=code/256,key=code%256;
@@ -217,7 +232,7 @@ namespace Korovai {
             if (SendInput(4,keys,40)!=4) return "Windows заблокировала вставку. Нажмите Ctrl + V";
             return null;
         }
-        static bool Pressed() {
+        internal static bool Pressed() {
             foreach(int key in new[]{16,17,18,91,92}) if(GetAsyncKeyState(key)<0) return true;
             return false;
         }

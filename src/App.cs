@@ -193,15 +193,19 @@ namespace Korovai {
             var keyError=shortcut.Bind(settings);
             if(keyError!=null) {
                 warning=keyError;
-                int snap=settings.SnapKey, video=settings.VideoKey;
-                settings.SnapKey=settings.VideoKey=0;
+                int snap=settings.SnapKey, video=settings.VideoKey, layoutKey=settings.LayoutKey;
+                settings.SnapKey=settings.VideoKey=settings.LayoutKey=0;
                 if(shortcut.Bind(settings)==null) {
                     settings.SnapKey=snap;
                     if(shortcut.Bind(settings)!=null)settings.SnapKey=0;
                     settings.VideoKey=video;
                     if(shortcut.Bind(settings)!=null)settings.VideoKey=0;
+                    settings.LayoutKey=layoutKey;
+                    if(shortcut.Bind(settings)!=null)settings.LayoutKey=0;
                 } else if(settings.Smart)shortcut.Bind(settings.ForStyle(-1));
             }
+            layout=new LayoutSwitch(()=>!exiting && !busy && !screen.Active,message=>indicator.Message(message,true));
+            layout.Configure(settings);
             panel.TryMic=()=>Toggle(-2);
             panel.Get<Button>("OpenVideos").Click+=(s,e)=>screen.OpenFolder();
             panel.Apply=Apply;
@@ -318,6 +322,7 @@ namespace Korovai {
             }
             bool enabled=next.AutoUpdate && !settings.AutoUpdate;
             settings=next;
+            layout.Configure(settings);
             if(enabled)CheckUpdate(false);
             tray.Text=Title+"   "+Shortcut.Label(next.Mods,next.Key);
             return null;
@@ -329,7 +334,9 @@ namespace Korovai {
         static string ToolLabel(string name,int key) {
             return key==0?name:name+"     "+Shortcut.Label(key/256,key%256);
         }
+        LayoutSwitch layout;
         void HandleShortcut(int style) {
+            if(style==Shortcut.Switch){layout.Run(false);return;}
             if(style!=Shortcut.Snap && style!=Shortcut.Video){Toggle(style);return;}
             OpenScreen(style==Shortcut.Video,false);
         }
@@ -469,6 +476,7 @@ namespace Korovai {
         void Quit() {
             if(screen.Active){Notify("Сначала завершите снимок или запись экрана.");return;}
             exiting=true;
+            layout.Configure(null);
             if(mic!=null)mic.Stop.Set();
             sound.Dispose();
             shortcut.Dispose(); tray.Visible=false;

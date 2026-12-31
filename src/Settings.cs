@@ -11,6 +11,9 @@ namespace Korovai {
     internal sealed class Settings {
         public int Mods = 1, Key = 81;
         public int SnapKey=256+'S', VideoKey=256+'R';
+        public int LayoutKey=256+'G';
+        public bool AutoLayout=false;
+        public string LayoutWords="", LayoutApps="";
         public bool SnapEnabled=true, VideoEnabled=true;
         public bool CaptureMic, CaptureSound, ShowPointer=true;
         internal bool AutoStart;

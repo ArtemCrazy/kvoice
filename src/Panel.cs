@@ -45,6 +45,7 @@ namespace Korovai {
             Get<Button>("ScreenTab").Click += (s,e)=>OpenTab("Screen");
             Get<Button>("VideoTab").Click += (s,e)=>OpenTab("Video");
             Get<Button>("GeneralTab").Click += (s,e)=>OpenTab("General");
+            Get<Button>("SwitchTab").Click += (s,e)=>OpenTab("Switch");
             Get<Button>("AiTab").Click += (s,e)=>Tab(true);
             Get<Button>("AboutTab").Click+=(s,e)=>Tab(false,true);
             Get<Button>("TryMic").Click+=(s,e)=>{if(TryMic!=null)TryMic();};
@@ -62,7 +63,7 @@ namespace Korovai {
             var styleMods=new System.Collections.Generic.List<string>{"Не назначено"};
             foreach(string modifier in modList.Items)styleMods.Add(modifier);
             Get<ComboBox>("StyleMod").ItemsSource=styleMods;
-            foreach(var prefix in new[]{"Snap","Video"}) {
+            foreach(var prefix in new[]{"Snap","Video","Switch"}) {
                 var mods=Get<ComboBox>(prefix+"Mod");
                 var key=Get<ComboBox>(prefix+"Key");
                 mods.ItemsSource=styleMods.ToArray();
@@ -179,6 +180,10 @@ namespace Korovai {
             Get<ComboBox>("Language").SelectedIndex=Array.IndexOf(languages,Saved.Language);
             Get<CheckBox>("Paste").IsChecked=Saved.Paste;
             ShowKey("Snap",Saved.SnapKey);
+            ShowKey("Switch",Saved.LayoutKey);
+            Get<CheckBox>("AutoLayout").IsChecked=Saved.AutoLayout;
+            Get<TextBox>("LayoutWords").Text=Saved.LayoutWords??"";
+            Get<TextBox>("LayoutApps").Text=Saved.LayoutApps??"";
             ShowKey("Video",Saved.VideoKey);
             Get<CheckBox>("SnapEnabled").IsChecked=Saved.SnapEnabled;
             Get<CheckBox>("VideoEnabled").IsChecked=Saved.VideoEnabled;
@@ -246,13 +251,14 @@ namespace Korovai {
         internal void Status(string error=null) {
             bool idle=string.IsNullOrEmpty(error);
             Get<StackPanel>("Brand").Visibility=idle ? Visibility.Visible : Visibility.Collapsed;
+            Get<Border>("AboutMark").Visibility=idle ? Visibility.Visible : Visibility.Collapsed;
             Get<Ellipse>("Dot").Visibility=idle ? Visibility.Collapsed : Visibility.Visible;
             Get<TextBlock>("Status").Text=error ?? "";
         }
         internal void Tab(bool ai,bool about=false) {OpenTab(about?"About":ai?"Ai":"Basic");}
         internal void Library(bool recent) {OpenTab(recent?"History":"Words");}
         static readonly string[] VoicePages={"Basic","Ai","Words","History"};
-        static readonly string[] MainPages={"Voice","Screen","Video","General","About"};
+        static readonly string[] MainPages={"Voice","Screen","Video","Switch","General","About"};
         void OpenTab(string tab) {
             if(tab!="Basic" && preview!=null && TryMic!=null)TryMic();
             bool voice=Array.IndexOf(VoicePages,tab)>=0;
@@ -270,9 +276,12 @@ namespace Korovai {
                 Get<Border>(page+"Mark").BorderBrush=on?ink:Brushes.Transparent;
                 Get<Button>(page+"Tab").Foreground=on?ink:muted;
             }
-            Get<System.Windows.Documents.Run>("Module").Text=voice?"voice":tab=="Screen"?"snap":tab=="Video"?"record":"tools";
-            Get<Grid>("ModuleIcon").Visibility=voice || main=="Screen" || main=="Video"?Visibility.Visible:Visibility.Collapsed;
-            foreach(var name in new[]{"Voice","Screen","Video"})
+            Get<System.Windows.Documents.Run>("Module").Text=voice?"voice":tab=="Screen"?"snap":tab=="Video"?"record":tab=="Switch"?"switch":"tools";
+            Get<Grid>("ModuleIcon").Visibility=voice || main=="Screen" || main=="Video" || main=="Switch"?Visibility.Visible:Visibility.Collapsed;
+            if(main=="Switch")Get<TextBlock>("LayoutHint").Text=LayoutSwitch.PuntoActive()
+                ?"Пока работает Punto Switcher, доступна только ручная замена."
+                :"После пробела исправляем только знакомые слова. Например, ghbdtn → привет.";
+            foreach(var name in new[]{"Voice","Screen","Video","Switch"})
                 Get<System.Windows.Shapes.Path>(name+"Symbol").Visibility=name==main?Visibility.Visible:Visibility.Collapsed;
             if(tab=="History")ShowHistory();
             if(tab=="Ai")Smart();
@@ -300,6 +309,8 @@ namespace Korovai {
                 AutoStart=Get<CheckBox>("AutoStart").IsChecked==true,
                 AutoUpdate=Get<CheckBox>("AutoUpdate").IsChecked==true,
                 SnapKey=ReadKey("Snap"),VideoKey=ReadKey("Video"),
+                LayoutKey=ReadKey("Switch"),AutoLayout=Get<CheckBox>("AutoLayout").IsChecked==true,
+                LayoutWords=Get<TextBox>("LayoutWords").Text,LayoutApps=Get<TextBox>("LayoutApps").Text,
                 SnapEnabled=Get<CheckBox>("SnapEnabled").IsChecked==true,
                 VideoEnabled=Get<CheckBox>("VideoEnabled").IsChecked==true,
                 CaptureMic=Get<CheckBox>("CaptureMic").IsChecked==true,
@@ -321,6 +332,8 @@ namespace Korovai {
             for(int i=0;i<drafts.Length;i++)if(drafts[i].Trim()!=Saved.Prompt(i))return true;
             return next.Mods!=Saved.Mods || next.Key!=Saved.Key || next.Language!=Saved.Language ||
                 next.SnapKey!=Saved.SnapKey || next.VideoKey!=Saved.VideoKey ||
+                next.LayoutKey!=Saved.LayoutKey || next.AutoLayout!=Saved.AutoLayout ||
+                next.LayoutWords!=Saved.LayoutWords || next.LayoutApps!=Saved.LayoutApps ||
                 next.SnapEnabled!=Saved.SnapEnabled || next.VideoEnabled!=Saved.VideoEnabled ||
                 next.CaptureMic!=Saved.CaptureMic || next.CaptureSound!=Saved.CaptureSound ||
                 next.ShowPointer!=Saved.ShowPointer ||
