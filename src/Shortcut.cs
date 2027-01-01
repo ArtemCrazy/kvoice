@@ -237,21 +237,31 @@ namespace Korovai {
             return !string.IsNullOrEmpty(text) && text.Length<=4096 && !text.Any(char.IsControl);
         }
         internal static async Task<string> Insert(string text, bool paste, IntPtr target, IntPtr focus, Task<Field> field,bool preserveImage=false,uint pastedImage=0) {
+            uint seq=0;
             if(preserveImage) {
                 if(!paste || field==null || !CanType(text))return OtherField;
+                seq=GetClipboardSequenceNumber();
             } else {
+                // A nested WinForms picker can leave no synchronization context.
+                // Keep the OLE write on the UI dispatcher even after the delay.
+                var app=System.Windows.Application.Current;
+                var ui=app!=null?app.Dispatcher:System.Windows.Threading.Dispatcher.CurrentDispatcher;
                 if(pastedImage!=0) {
                     // Let the receiving app consume the picture before offering text.
                     await Task.Delay(180);
                     for(int i=0;i<60 && (Pressed() || GetAsyncKeyState(86)<0);i++)await Task.Delay(20);
-                    if(Pressed() || GetAsyncKeyState(86)<0 || GetClipboardSequenceNumber()!=pastedImage)
-                        return ClipboardChanged;
                 }
-                try {Forms.Clipboard.SetDataObject(text,true,6,25);}
-                catch(ExternalException){return ClipboardBusy;}
+                string error=ui.Invoke<string>(()=>{
+                    if(pastedImage!=0 && (Pressed() || GetAsyncKeyState(86)<0 || GetClipboardSequenceNumber()!=pastedImage))
+                        return ClipboardChanged;
+                    try {Forms.Clipboard.SetDataObject(text,true,6,25);}
+                    catch(ExternalException){return ClipboardBusy;}
+                    seq=GetClipboardSequenceNumber();
+                    return null;
+                });
+                if(error!=null)return error;
                 if(!paste)return "Текст скопирован";
             }
-            uint seq=GetClipboardSequenceNumber();
             for (int i=0;i<60;i++) {
                 if (!Pressed()) break;
                 await Task.Delay(20);
