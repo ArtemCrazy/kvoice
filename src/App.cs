@@ -183,6 +183,7 @@ namespace Korovai {
         string trigger;
         async void StartCue(Microphone capture) {
             if(exiting || !cue.Start(capture,mic))return;
+            diagnosis.Mark(VoiceStep.Audio);
             tray.Icon=recording;
             if(testingMic)panel.Preview(capture,"Говорите. Нажмите ещё раз для остановки.");
             else indicator.Start(capture);
@@ -202,6 +203,14 @@ namespace Korovai {
         Shortcut shortcut;
         readonly ScreenTools screen=new ScreenTools();
         readonly DictationSelection selection=new DictationSelection();
+        readonly VoiceDiagnostics diagnosis=new VoiceDiagnostics(Settings.Home);
+        readonly DispatcherTimer pasteWatch=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(16)};
+        void CheckImagePaste() {
+            if(busy && selection.WatchingPaste && Shortcut.PasteDown) {
+                selection.PastePressed(Shortcut.GetClipboardSequenceNumber(),Shortcut.GetForegroundWindow(),Shortcut.Focus());
+                diagnosis.Mark(VoiceStep.ImagePaste);
+            }
+        }
         bool voiceDuringVideo;
         readonly DispatcherTimer textExpiry=new DispatcherTimer{Interval=TimeSpan.FromMinutes(2)};
         string pendingText;
@@ -241,6 +250,7 @@ namespace Korovai {
             settingsWindow=new WindowInteropHelper(panel.Window).EnsureHandle();
             shortcut=new Shortcut(HwndSource.FromHwnd(settingsWindow),HandleShortcut);
             shortcut.Cancel=CancelRecording;
+            pasteWatch.Tick+=(s,e)=>CheckImagePaste();
             var keyError=shortcut.Bind(settings);
             if(keyError!=null) {
                 warning=keyError;
@@ -278,10 +288,11 @@ namespace Korovai {
             tray.ContextMenuStrip.Items.Add("Настройки",null,(s,e)=>panel.Show());
             tray.ContextMenuStrip.Items.Add("История диктовок",null,(s,e)=>{panel.Show();panel.Library(true);});
             textExpiry.Tick+=(s,e)=>{textExpiry.Stop();pendingText=null;};
-            var copyText=tray.ContextMenuStrip.Items.Add("Скопировать текст диктовки",null,(s,e)=>{
-                if(pendingText==null)return;
+            var copyText=tray.ContextMenuStrip.Items.Add("Скопировать последнюю диктовку",null,(s,e)=>{
+                var value=pendingText ?? (settings.KeepHistory?panel.LatestDictation:null);
+                if(value==null)return;
                 try {
-                    Forms.Clipboard.SetDataObject(pendingText,true,6,25);
+                    Forms.Clipboard.SetDataObject(value,true,6,25);
                     pendingText=null;textExpiry.Stop();
                 } catch(Exception){Notify("Буфер обмена занят. Попробуйте ещё раз.");}
             });
@@ -296,7 +307,7 @@ namespace Korovai {
                 videoItem.Visible=folderItem.Visible=settings.VideoEnabled;
                 snapItem.Text=ToolLabel("Скриншот",settings.SnapKey);
                 videoItem.Text=ToolLabel(screen.Recording?"Остановить запись":"Запись экрана",settings.VideoKey);
-                copyText.Visible=pendingText!=null;
+                copyText.Visible=pendingText!=null || (settings.KeepHistory && panel.LatestDictation!=null);
                 bool canOpen=!screen.Active && DictationSelection.CanOpen(busy,mic!=null,testingMic);
                 snapItem.Enabled=canOpen;
                 videoItem.Enabled=screen.Recording || canOpen;
@@ -427,6 +438,7 @@ namespace Korovai {
                 target=Shortcut.GetForegroundWindow();focus=Shortcut.Focus();
                 field=settings.Paste && target!=settingsWindow?Shortcut.Capture():null;
             }
+            pasteWatch.Stop();
             selection.Begin();
             shortcut.DisableEscape();
             try {
@@ -434,7 +446,9 @@ namespace Korovai {
                 await screen.SelectRegion(video,settings,fromTray);
             }
             finally {
-                selection.Finish(screen.Copied);
+                selection.Finish(screen.Copied,screen.ImageSequence);
+                if(screen.Copied)diagnosis.ImageCopied();
+                if(busy && settings.Paste && selection.WatchingPaste)pasteWatch.Start();
                 if(!busy)field=null;
                 if(screen.Movie!=null) {
                     if(screen.Movie.Sound)sound.Dispose();
@@ -462,6 +476,8 @@ namespace Korovai {
         volatile bool cancelled;
         void CancelRecording() {
             if(mic==null)return;
+            pasteWatch.Stop();
+            diagnosis.Mark(VoiceStep.Esc);
             cancelled=true;
             shortcut.DisableEscape();
             mic.Stop.Set();mic=null;
@@ -473,9 +489,13 @@ namespace Korovai {
             if(exiting || (screen.Active && style==-2))return;
             if(mic!=null) {
                 if(style==-2 && !testingMic){panel.Status("Завершите запись горячей клавишей.");return;}
+                diagnosis.Mark(VoiceStep.Stop);
                 shortcut.DisableEscape();
                 var stopWindow=Shortcut.GetForegroundWindow();
                 var stopFocus=Shortcut.Focus();
+                if(settings.Paste && selection.WatchingPaste && stopWindow!=settingsWindow &&
+                    selection.UsePastedImage(Shortcut.GetClipboardSequenceNumber(),stopWindow,stopFocus))
+                    pasteWatch.Stop();
                 // If Alt briefly cleared native focus, require the exact original editor to return.
                 if(!selection.KeepVoiceTarget && !Shortcut.Field.CanRecover(target,focus,stopWindow,stopFocus,field)) {
                     var startField=stopWindow==target && stopFocus==focus ? field : null;
@@ -489,14 +509,16 @@ namespace Korovai {
             }
             if(busy) {
                 if(style==-2){panel.Status("Дождитесь завершения диктовки.");return;}
+                diagnosis.Begin(VoiceStep.Busy);
                 // Never start the microphone later, once the user may have stopped expecting it.
                 int key=style<0?settings.Mods*256+settings.Key:settings.StyleKey(style);
                 missedShortcut=Shortcut.Label(key/256,key%256);
                 indicator.Message("Ещё обрабатываю фразу. Новая запись не началась.",true);
                 return;
             }
-            if(loading==null || loading.IsFaulted) {Notify("Модель недоступна. Перезапустите приложение.");return;}
+            if(loading==null || loading.IsFaulted) {diagnosis.Begin(VoiceStep.ModelUnavailable);Notify("Модель недоступна. Перезапустите приложение.");return;}
             busy=true;
+            diagnosis.Begin();
             selection.StartVoice();
             if(screen.Active)voiceDuringVideo=true;
             testingMic=style==-2;
@@ -552,38 +574,58 @@ namespace Korovai {
                     }
                 });
                 if(exiting || cancelled) return;
+                if(received)diagnosis.Mark(VoiceStep.Audio);
                 if(raw.Length==0) {
+                    diagnosis.Mark(received?VoiceStep.NoSpeech:VoiceStep.NoAudio);
                     resultHint=received?"Речь не распознана. Повторите фразу.":"Запись не началась. Микрофон не передал звук.";
                     persistentHint=true;
                     return;
                 }
+                diagnosis.Mark(VoiceStep.Recognized);
                 var lexicon=testingMic ? panel.CurrentLexicon() : new Lexicon(settings.Dictionary);
                 string text=lexicon.Replace(raw);
-                if(testingMic){resultHint=text;return;}
+                if(testingMic){diagnosis.Mark(VoiceStep.Preview);resultHint=text;return;}
                 string failure=null;
                 if(selected.Smart) {
+                    diagnosis.Mark(VoiceStep.Editing);
                     indicator.Wait("Редактирую…");
                     try { text=await selected.Clean(text); }
                     catch(Exception e){failure=ApiError.Describe(e);}
                 }
                 await selection.WaitForClose();
                 if(exiting) return;
+                pasteWatch.Stop();
+                // Ctrl+V may also happen while recognition or AI editing is finishing.
+                if(settings.Paste && selection.WatchingPaste && target!=settingsWindow &&
+                    Shortcut.SameEditor(target,focus))
+                    selection.UsePastedImage(Shortcut.GetClipboardSequenceNumber(),target,focus);
                 indicator.Hide();
+                pendingText=null;textExpiry.Stop();
                 if(settings.KeepHistory)panel.Remember(text);
                 bool inSettings=target==settingsWindow;
-                string message=await Shortcut.Insert(text,settings.Paste && !inSettings,target,focus,field,selection.PreserveClipboard);
-                persistentHint=message!=null && settings.Paste && !inSettings;
+                bool paste=settings.Paste && !inSettings;
+                if(paste)diagnosis.Mark(selection.PreserveClipboard?VoiceStep.Typing:VoiceStep.TextPaste);
+                string message=await Shortcut.Insert(text,paste,target,focus,field,selection.PreserveClipboard,selection.PastedImage);
+                diagnosis.Mark(VoiceDiagnostics.Delivery(message,paste));
+                persistentHint=message!=null && paste;
                 if(Shortcut.NeedsTrayCopy(message,selection.PreserveClipboard)) {
+                    diagnosis.Mark(VoiceStep.TrayCopy);
                     pendingText=text;textExpiry.Stop();textExpiry.Start();
-                    message="Речь распознана. В трее выберите «Скопировать текст диктовки» (2 мин).";
+                    message="Текст готов. В трее выберите «Скопировать последнюю диктовку».";
                     persistentHint=true;
                 } else if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
                 if(failure!=null) {Notify(failure+" Использован текст без правок ИИ."); if(message==null)message=failure;}
                 if(message!=null) resultHint=message;
-            } catch(ArgumentException ex) {resultHint=ex.Message;}
-              catch(InvalidOperationException ex) {resultHint=(received?"":"Запись не началась. ")+ex.Message;persistentHint=true;}
-              catch { resultHint=received?"Диктовка не завершена. Проверьте микрофон и буфер обмена.":"Запись не началась. Проверьте микрофон.";persistentHint=true; }
+            } catch(Exception ex) {
+                diagnosis.Mark(VoiceStep.Failed);
+                if(ex is ArgumentException)resultHint=ex.Message;
+                else if(ex is InvalidOperationException)resultHint=(received?"":"Запись не началась. ")+ex.Message;
+                else resultHint=received?"Диктовка не завершена. Проверьте микрофон и буфер обмена.":"Запись не началась. Проверьте микрофон.";
+                persistentHint=true;
+            }
             finally {
+                diagnosis.End();
+                pasteWatch.Stop();
                 shortcut.DisableEscape();
                 if(cue.Stop() && !exiting)tray.Text=cue.Tooltip(trigger,RecordingCue.Time());
                 sound.Dispose();

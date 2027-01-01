@@ -439,6 +439,7 @@ namespace Korovai {
         }
         internal Action<Bitmap> CopyImage=ToClipboard;
         internal bool Copied {get;private set;}
+        internal uint ImageSequence {get;private set;}
         static void ToClipboard(Bitmap bitmap) {
             var data=new DataObject();data.SetImage(bitmap);
             Clipboard.SetDataObject(data,true,8,30);
@@ -451,6 +452,7 @@ namespace Korovai {
             } else {
                 try {
                     using(var bitmap=Render(image,area,marks))CopyImage(bitmap);
+                    ImageSequence=Shortcut.GetClipboardSequenceNumber();
                     Copied=true;
                 }catch(Exception){MessageBox.Show(this,"Не удалось скопировать. Сохраните снимок через Ctrl + S.");return;}
             }

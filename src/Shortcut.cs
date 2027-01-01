@@ -236,10 +236,17 @@ namespace Korovai {
         internal static bool CanType(string text) {
             return !string.IsNullOrEmpty(text) && text.Length<=4096 && !text.Any(char.IsControl);
         }
-        internal static async Task<string> Insert(string text, bool paste, IntPtr target, IntPtr focus, Task<Field> field,bool preserveImage=false) {
+        internal static async Task<string> Insert(string text, bool paste, IntPtr target, IntPtr focus, Task<Field> field,bool preserveImage=false,uint pastedImage=0) {
             if(preserveImage) {
                 if(!paste || field==null || !CanType(text))return OtherField;
             } else {
+                if(pastedImage!=0) {
+                    // Let the receiving app consume the picture before offering text.
+                    await Task.Delay(180);
+                    for(int i=0;i<60 && (Pressed() || GetAsyncKeyState(86)<0);i++)await Task.Delay(20);
+                    if(Pressed() || GetAsyncKeyState(86)<0 || GetClipboardSequenceNumber()!=pastedImage)
+                        return ClipboardChanged;
+                }
                 try {Forms.Clipboard.SetDataObject(text,true,6,25);}
                 catch(ExternalException){return ClipboardBusy;}
                 if(!paste)return "Текст скопирован";
@@ -262,6 +269,10 @@ namespace Korovai {
             foreach(int key in new[]{16,17,18,91,92}) if(GetAsyncKeyState(key)<0) return true;
             return false;
         }
-        [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+        internal static bool PasteDown {
+            get {return GetAsyncKeyState(17)<0 && GetAsyncKeyState(86)<0 && GetAsyncKeyState(18)>=0 &&
+                GetAsyncKeyState(16)>=0 && GetAsyncKeyState(91)>=0 && GetAsyncKeyState(92)>=0;}
+        }
+        [DllImport("user32.dll")] internal static extern uint GetClipboardSequenceNumber();
     }
 }

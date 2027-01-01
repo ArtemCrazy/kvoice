@@ -102,6 +102,7 @@ namespace Korovai {
             catch(ArgumentException ex){output.Text=ex.Message;}
             catch(TimeoutException){output.Text="Упростите правила замены.";}
         }
+        internal string LatestDictation {get{return history.Items.FirstOrDefault();}}
         internal void Remember(string text) {
             try {history.Add(text);}
             catch {Status("Не удалось обновить историю.");return;}

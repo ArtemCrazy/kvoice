@@ -13,18 +13,42 @@ namespace Korovai {
         internal bool Selecting {get{return pending!=null;}}
         internal bool KeepVoiceTarget {get;private set;}
         internal bool PreserveClipboard {get;private set;}
+        uint imageSequence;
+        IntPtr pasteWindow,pasteFocus;
+        internal uint PastedImage {get;private set;}
+        internal bool WatchingPaste {get{return PreserveClipboard && !Selecting && imageSequence!=0;}}
+        void ResetPaste(uint sequence) {
+            imageSequence=sequence;
+            pasteWindow=pasteFocus=IntPtr.Zero;
+            PastedImage=0;
+        }
+        // A paste command is only a hint. Do not retarget the dictation or
+        // replace a newer clipboard item if the user switches windows.
+        internal void PastePressed(uint sequence,IntPtr window,IntPtr focus) {
+            if(!WatchingPaste || sequence!=imageSequence || window==IntPtr.Zero || focus==IntPtr.Zero)return;
+            pasteWindow=window;pasteFocus=focus;
+        }
+        internal bool UsePastedImage(uint sequence,IntPtr window,IntPtr focus) {
+            if(!WatchingPaste || sequence!=imageSequence || window==IntPtr.Zero ||
+                window!=pasteWindow || focus!=pasteFocus)return false;
+            PastedImage=sequence;
+            PreserveClipboard=false;
+            KeepVoiceTarget=false;
+            return true;
+        }
         internal static bool CanOpen(bool busy,bool recording,bool preview) {
             return !busy || (recording && !preview);
         }
-        internal void StartVoice() {PreserveClipboard=false;KeepVoiceTarget=Selecting;}
+        internal void StartVoice() {ResetPaste(0);PreserveClipboard=false;KeepVoiceTarget=Selecting;}
         internal void Begin() {
             KeepVoiceTarget=true;
             pending=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
         internal Task WaitForClose() {return Selecting?pending.Task:Task.FromResult(false);}
-        internal void Finish(bool copied) {
+        internal void Finish(bool copied,uint sequence=0) {
             var done=pending;
             pending=null;
+            if(copied)ResetPaste(sequence);
             PreserveClipboard|=copied;
             done.SetResult(copied);
         }
@@ -33,6 +57,7 @@ namespace Korovai {
         bool choosing;
         internal bool Active {get{return choosing || movie!=null;}}
         internal bool Copied {get;private set;}
+        internal uint ImageSequence {get;private set;}
         Selection selecting;
         BrushPrefs prefs;
         internal void CopySelection() {
@@ -66,6 +91,7 @@ namespace Korovai {
         internal async Task SelectRegion(bool video,Settings settings,bool fromTray) {
             if(Active)return;
             Copied=false;
+            ImageSequence=0;
             choosing=true;
             try {
                 // Only a tray click needs to wait for the popup to disappear.
@@ -85,6 +111,7 @@ namespace Korovai {
                     finally {
                         if(!video) {
                             Copied=pick.Copied;
+                            ImageSequence=pick.ImageSequence;
                             var nextBrush=pick.BrushSettings;
                             if(prefs.Thickness!=nextBrush.Thickness || prefs.ColorIndex!=nextBrush.ColorIndex) {
                                 prefs=nextBrush;

@@ -69,6 +69,25 @@ namespace Korovai {
             var start=Task.FromResult(editor);
             var window=(IntPtr)1;
             var focus=(IntPtr)2;
+            shots.StartVoice();shots.Begin();shots.Finish(true,42);
+            Check(shots.WatchingPaste && !shots.UsePastedImage(42,window,focus) && shots.PreserveClipboard,
+                "unconsumed screenshot still uses clipboard-free delivery");
+            shots.PastePressed(42,window,focus);
+            Check(!shots.UsePastedImage(43,window,focus) && !shots.UsePastedImage(42,focus,focus) &&
+                !shots.UsePastedImage(42,window,window) && shots.PreserveClipboard,
+                "image paste cannot authorize another clipboard item, window or native focus");
+            Check(shots.UsePastedImage(42,window,focus) && !shots.PreserveClipboard && !shots.KeepVoiceTarget &&
+                shots.PastedImage==42 && !shots.WatchingPaste,
+                "Ctrl+V in the destination during voice enables regular multiline paste at stop");
+            shots.StartVoice();
+            Check(shots.PastedImage==0 && !shots.WatchingPaste,"new dictation forgets the preceding image paste");
+            shots.Begin();shots.Finish(true,44);shots.PastePressed(44,window,focus);
+            shots.Begin();shots.Finish(true,45);
+            Check(!shots.UsePastedImage(45,window,focus) && shots.PreserveClipboard,
+                "second screenshot needs its own paste command");
+            shots.PastePressed(45,window,focus);
+            Check(shots.UsePastedImage(45,window,focus) && VoiceDiagnostics.Delivery(Shortcut.ClipboardChanged,true)==VoiceStep.ClipboardChanged,
+                "late paste during recognition is distinct from clipboard replacement");
             Check(Shortcut.Field.CanRecover(window,focus,window,IntPtr.Zero,start) &&
                 !Shortcut.Field.CanRecover(window,focus,focus,IntPtr.Zero,start) &&
                 !Shortcut.Field.CanRecover(window,focus,window,focus,start) &&
@@ -137,6 +156,22 @@ namespace Korovai {
             Check(!Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(folder,"history.bin"))).Contains("test-local"),"encrypted history on disk");
             history.Clear();
             Check(!history.Items.Any() && !Directory.EnumerateFiles(folder).Any(),"history removed from disk");
+            var statusFile=Path.Combine(folder,"voice-status.local");
+            var status=new VoiceDiagnostics(folder);
+            status.Begin();status.Mark(VoiceStep.Audio);status.End();status.Saved.Wait();
+            Check(!File.Exists(statusFile),"voice status is opt-in only");
+            File.WriteAllText(statusFile,"");
+            status=new VoiceDiagnostics(folder);
+            for(int i=0;i<5;i++){status.Begin();status.Mark(VoiceStep.NoAudio);status.End();}
+            status.Begin();status.ImageCopied();status.Mark(VoiceStep.ImagePaste);status.Mark(VoiceStep.ImagePaste);
+            status.Begin(VoiceStep.Busy);status.Mark(VoiceStep.Recognized);
+            status.Mark(VoiceDiagnostics.Delivery(null,true));status.End();status.Saved.Wait();
+            var log=File.ReadAllLines(statusFile);
+            Check(log.Length==5 && log[0].Contains("Busy") && log[1].EndsWith("Start Image ImagePaste Recognized Sent") &&
+                log.Skip(2).All(line=>line.EndsWith("NoAudio")),"voice status holds five attempts, separating busy from live voice");
+            File.Delete(statusFile);
+            status.Begin();status.End();status.Saved.Wait();
+            Check(!File.Exists(statusFile),"deleting the local status file stops diagnostics");
             Directory.Delete(folder);
             var old=Settings.Parse("{\"Language\":\"uk\",\"Key\":66,\"SelectionKeys\":[342]}");
             Check(old.Language=="ru" && old.Key==66 && Settings.Parse("{\"Language\":\"en\"}").Language=="en","language migration preserves user preferences");
