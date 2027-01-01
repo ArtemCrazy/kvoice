@@ -171,10 +171,29 @@ namespace Korovai {
             bool language;
             var shortcuts=LayoutRules.Snippets("дд = Добрый день!\nmeet = Встреча в 10:00");
             Check(LayoutRules.Plan("ДД ",false,true,false,false,"",shortcuts,null,out length,out russian,out language)=="Добрый день! " && !language,"expand snippet without changing language");
+            Check(LayoutRules.Plan("ДД ",false,true,true,false,"",shortcuts,null,out length,out russian,out language)==null,
+                "layout fallback never expands a shortcut twice");
             bool duplicate=false;
             try {LayoutRules.Snippets("аа = один\nАА = два");}catch(ArgumentException){duplicate=true;}
             Check(duplicate,"reject duplicate shortcuts");
             Check(LayoutRules.Plan("ghbd",false,true,true,false,"",null,null,out length,out russian,out language)=="прив" && language && russian,"live switch on unambiguous prefix");
+            Check(LayoutRules.Plan("ghbdtn",false,true,true,false,"",null,null,out length,out russian,out language)=="привет" && russian,
+                "live correction of complete greeting without a space");
+            Check(LayoutRules.Plan("ghbdtn ",false,true,true,false,"",null,null,out length,out russian,out language)=="привет " && russian,
+                "text change catches a fast space after ghbdtn");
+            Check(LayoutRules.Plan("Тест Ghbdtn\u00a0",false,true,true,false,"",null,null,out length,out russian,out language)=="Привет\u00a0" && length==7,
+                "Qt nonbreaking word boundary keeps preceding message and title case");
+            Check(LayoutRules.Plan("ghbdtn ",false,true,true,false,"Привет",null,null,out length,out russian,out language)==null &&
+                LayoutRules.Plan("ghbdtn ",true,true,true,false,"",null,null,out length,out russian,out language)==null,
+                "fast-space fallback still protects exclusions and selected text");
+            var changes=new TelegramChanges();
+            Check(!changes.Update(false,6,true) && !changes.Update(true,6,true) &&
+                !changes.Update(true,2,true) && !changes.Update(true,4,false) &&
+                changes.Update(true,6,true) && !changes.Update(true,6,true),
+                "Telegram fallback reacts once to growth at the caret, not focus, deletion or moving the caret");
+            changes.Reset();
+            Check(!changes.Update(true,6,true) && !changes.Update(false,8,true),
+                "Telegram draft is untouched on initial focus and chat change");
             Check(LayoutRules.Plan("ghbd",false,true,true,false,"привет",null,null,out length,out russian,out language)==null &&
                 LayoutRules.Plan("ghbd",false,true,true,false,"",LayoutRules.Snippets("ghbdtn = test"),null,out length,out russian,out language)==null,"respect exceptions and snippet prefixes");
             Check(LayoutRules.Plan("рудд",false,true,true,false,"",null,null,out length,out russian,out language)=="hell" && !russian,"live English");

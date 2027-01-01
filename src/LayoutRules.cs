@@ -68,6 +68,9 @@ namespace Korovai {
             }
             return new string(letters);
         }
+        internal static bool EndsInSpace(string text) {
+            return !string.IsNullOrEmpty(text) && (text[text.Length-1]==' ' || text[text.Length-1]=='\u00a0');
+        }
         internal static string Plan(string text,bool selection,bool auto,string exceptions,out int length,out bool russian) {
             bool switchLanguage;
             return Plan(text,selection,auto,false,false,exceptions,null,null,out length,out russian,out switchLanguage);
@@ -75,13 +78,17 @@ namespace Korovai {
         internal static string Plan(string text,bool selection,bool auto,bool live,bool changeCase,string exceptions,
             Dictionary<string,string> snippets,LayoutLearning learned,out int length,out bool russian,out bool switchLanguage) {
             length=0;russian=false;switchLanguage=false;
-            if(string.IsNullOrWhiteSpace(text) || text.Length>4096 || (auto && (selection || (live?text.EndsWith(" "):!text.EndsWith(" ")))))return null;
+            // A short space press can fall between timer ticks. A text change carries
+            // the same word boundary, even when no separate space event reached us.
+            bool boundaryFromChange=auto && live && EndsInSpace(text);
+            if(boundaryFromChange)live=false;
+            if(string.IsNullOrWhiteSpace(text) || text.Length>4096 || (auto && (selection || (!live && !EndsInSpace(text)))))return null;
             if(selection) {
                 length=text.Length;switchLanguage=!changeCase;
                 return changeCase?Case(text):Convert(text,out russian);
             }
             int end=text.Length;
-            while(end>0 && (text[end-1]==' ' || text[end-1]=='\t'))end--;
+            while(end>0 && (text[end-1]==' ' || text[end-1]=='\u00a0' || text[end-1]=='\t'))end--;
             int start=end;
             while(start>0 && !char.IsWhiteSpace(text[start-1]))start--;
             if(start==end || end-start>48 || start==0 && text.Length>=64)return null;
@@ -89,8 +96,10 @@ namespace Korovai {
             length=text.Length-start;
             if(changeCase)return Case(word)+text.Substring(end);
             string expansion;
+            // Only an actual space key expands a shortcut, never the notification
+            // that the expansion itself produced.
             if(auto && !live && snippets!=null && snippets.TryGetValue(word,out expansion))
-                return Listed(exceptions,word)?null:expansion+text.Substring(end);
+                return boundaryFromChange || Listed(exceptions,word)?null:expansion+text.Substring(end);
             if(!live && ".,!?:;".IndexOf(text[end-1])>=0) {
                 end--; word=text.Substring(start,end-start);
             }
