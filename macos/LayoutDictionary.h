@@ -2,6 +2,11 @@
 
 // The dictionary and its flags are identical to the Windows build.
 static int layoutFlags(NSString *word,NSInteger *identifier) {
+    // Match Windows without shifting the stored offsets of learned exceptions.
+    if([word.lowercaseString isEqualToString:@"ты"]) {
+        if(identifier)*identifier=2147483647;
+        return 3; // known word, after space only
+    }
     static NSData *index;
     if(!index) {
         NSString *path=[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"layout.lex.gz"];

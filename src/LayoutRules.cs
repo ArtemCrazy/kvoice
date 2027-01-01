@@ -106,7 +106,7 @@ namespace Korovai {
             string next=Convert(word,out russian);
             if(next==null)return null;
             if(auto) {
-                if(word.Length<(live?4:3) || (live && word.Length>8))return null;
+                if(word.Length<(live?4:2) || (live && word.Length>8))return null;
                 for(int i=0;i<word.Length;i++)
                     if(!char.IsLetter(word[i]) || (i>0 && char.IsUpper(word[i])))return null;
                 int id;

@@ -62,7 +62,7 @@ static NSString *planLayout(NSString *text,BOOL selection,LayoutMode mode,NSDict
         }
         [output appendString:key];
     }
-    if(automatic && (word.length<3 || (layoutFlags(word,NULL)&1) || !(layoutFlags(output,NULL)&(live?4:2)) ||
+    if(automatic && (word.length<2 || (layoutFlags(word,NULL)&1) || !(layoutFlags(output,NULL)&(live?4:2)) ||
         layoutListed(exceptions,word,NO) || layoutListed(exceptions,output,NO) ||
         ([config[@"layoutLearn"] boolValue] && layoutSuppressed(output))))return nil;
     if(live) {
@@ -80,6 +80,10 @@ static NSString *layoutPlan(NSString *text,BOOL selection,BOOL automatic,NSStrin
 }
 static BOOL testLayout(void) {
     NSUInteger n;BOOL ru,change;
+    if(![layoutPlan(@"ns ",NO,YES,@"",&n,&ru) isEqualToString:@"ты "] || !ru || n!=3 ||
+       ![layoutPlan(@"Ns? ",NO,YES,@"",&n,&ru) isEqualToString:@"Ты? "] ||
+       planLayout(@"ns",NO,LayoutLive,@{},&n,&ru,&change) || layoutPlan(@"NS ",NO,YES,@"",&n,&ru) ||
+       layoutPlan(@"ns ",NO,YES,@"ты",&n,&ru) || layoutPlan(@"vs ",NO,YES,@"",&n,&ru))return NO;
     if(!matchesLayout(layoutId(lastLayoutWord(@"раз Прив! ")),@"привет") ||
        matchesLayout(layoutId(@"прив"),@"hello"))return NO;
     if(![planLayout(@"ghbd",NO,LayoutLive,@{},&n,&ru,&change) isEqualToString:@"прив"] || !change || !ru ||

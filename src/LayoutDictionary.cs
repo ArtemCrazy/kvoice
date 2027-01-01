@@ -17,6 +17,9 @@ namespace Korovai {
             }
         }
         internal static int Lookup(string word,out int id) {
+            // An extra entry must not shift the byte offsets already saved by LayoutLearning.
+            // Word + after-space only. Never change the start of a longer Latin word.
+            if(string.Equals(word,"ты",StringComparison.OrdinalIgnoreCase)){id=int.MaxValue;return 3;}
             var key=Encoding.UTF8.GetBytes(word.ToLowerInvariant());
             int lo=0,hi=data.Length;
             while(lo<hi) {
@@ -34,8 +37,8 @@ namespace Korovai {
         }
         internal static int Id(string word) {int id;Lookup(word,out id);return id;}
         internal static string LastWord(string text) {
-            string value=text.TrimEnd(' ','.',',','!','?',':',';','\r','\n','\t');
-            return value.Substring(1+value.LastIndexOfAny(new[]{' ','\t','\r','\n'}));
+            string value=text.TrimEnd(' ','\u00a0','.',',','!','?',':',';','\r','\n','\t');
+            return value.Substring(1+value.LastIndexOfAny(new[]{' ','\u00a0','\t','\r','\n'}));
         }
         internal static bool Matches(int id,string word) {
             if(id<0)return false;

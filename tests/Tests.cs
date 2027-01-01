@@ -216,6 +216,22 @@ namespace Korovai {
             Check(LayoutRules.Plan("one ghbdtn ",false,true,"",out length,out russian)=="привет " && length==7 && russian,"RU after space");
             Check(LayoutRules.Plan("one привет ",false,false,"",out length,out russian)=="ghbdtn ","manual reversal");
             bool language;
+            Check(LayoutRules.Plan("ns ",false,true,false,false,"",null,null,out length,out russian,out language)=="ты " &&
+                length==3 && russian && language,"short ns switches to Russian on space");
+            Check(LayoutRules.Plan("А Ns?\u00a0",false,true,true,false,"",null,null,out length,out russian,out language)=="Ты?\u00a0" &&
+                length==4 && russian && language,"Telegram fast space preserves punctuation and title case for ns");
+            Check(LayoutRules.Plan("ns",false,true,true,false,"",null,null,out length,out russian,out language)==null &&
+                LayoutRules.Plan("NS ",false,true,"",out length,out russian)==null &&
+                LayoutRules.Plan("vs ",false,true,"",out length,out russian)==null &&
+                LayoutRules.Plan("ты ",false,true,"",out length,out russian)==null,"protect short prefixes, acronyms and other two-letter words");
+            Check(LayoutRules.Plan("ns ",false,true,"ты",out length,out russian)==null &&
+                LayoutRules.Plan("ns ",false,true,"ns",out length,out russian)==null &&
+                LayoutRules.Plan("ns ",false,true,false,false,"",LayoutRules.Snippets("ns = Name Server"),null,out length,out russian,out language)=="Name Server " &&
+                !language,"short layout respects exclusions and snippets");
+            Check(LayoutDictionary.Matches(LayoutDictionary.Id("ты"),LayoutDictionary.LastWord("а\u00a0Ты?\u00a0")) &&
+                LayoutRules.Plan("ты ",false,false,"",out length,out russian)=="ns ","short word reversal and learned ID survive Qt spaces");
+            Check(LayoutRules.Plan("gjxtve",false,true,true,false,"",null,null,out length,out russian,out language)=="почему" && russian,
+                "longer Russian word already converts during typing");
             var shortcuts=LayoutRules.Snippets("дд = Добрый день!\nmeet = Встреча в 10:00");
             Check(LayoutRules.Plan("ДД ",false,true,false,false,"",shortcuts,null,out length,out russian,out language)=="Добрый день! " && !language,"expand snippet without changing language");
             Check(LayoutRules.Plan("ДД ",false,true,true,false,"",shortcuts,null,out length,out russian,out language)==null,
