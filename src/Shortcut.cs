@@ -182,10 +182,22 @@ namespace Korovai {
         internal const string OtherWindow="Окно сменилось. В нужном поле нажмите Ctrl + V";
         internal const string OtherField="Текст скопирован. Нажмите Ctrl + V в нужном поле";
         internal const string ClipboardChanged="Буфер обмена изменился. Вставка отменена.";
+        internal const string ClipboardBusy="Буфер обмена занят.";
+        internal static bool NeedsTrayCopy(string message,bool preserveImage) {
+            return message!=null && (preserveImage || message==ClipboardChanged || message==ClipboardBusy);
+        }
         internal const string Held="Отпустите клавиши и нажмите Ctrl + V";
+        internal static string WindowObstacle(IntPtr target,IntPtr foreground) {
+            // Windows can report no foreground window while the region picker closes.
+            // Retry an empty foreground only. A different window ends the attempt.
+            if(target==IntPtr.Zero)return OtherWindow;
+            if(foreground==IntPtr.Zero)return OtherField;
+            return target==foreground?null:OtherWindow;
+        }
         static string Obstacle(IntPtr target, IntPtr focus,uint seq) {
             if(seq!=GetClipboardSequenceNumber())return ClipboardChanged;
-            if(target==IntPtr.Zero || target!=GetForegroundWindow())return OtherWindow;
+            var window=WindowObstacle(target,GetForegroundWindow());
+            if(window!=null)return window;
             if(Pressed())return Held;
             var info=new GuiInfo{size=Marshal.SizeOf(typeof(GuiInfo))};
             if(!GetGUIThreadInfo(0,ref info) || !CanPaste(target,focus,GetForegroundWindow(),info.focus,info.flags))
@@ -228,7 +240,8 @@ namespace Korovai {
             if(preserveImage) {
                 if(!paste || field==null || !CanType(text))return OtherField;
             } else {
-                Forms.Clipboard.SetDataObject(text,true,6,25);
+                try {Forms.Clipboard.SetDataObject(text,true,6,25);}
+                catch(ExternalException){return ClipboardBusy;}
                 if(!paste)return "Текст скопирован";
             }
             uint seq=GetClipboardSequenceNumber();

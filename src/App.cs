@@ -29,7 +29,7 @@ namespace Korovai {
         readonly Stopwatch elapsed = new Stopwatch();
         readonly DispatcherTimer dismiss=new DispatcherTimer {Interval=TimeSpan.FromSeconds(2.4)};
         Microphone source;
-        bool selecting,requested;
+        bool selecting,requested,temporary;
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmFlush();
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr window,uint mode);
         bool filming,excluded;
@@ -46,9 +46,11 @@ namespace Korovai {
             if(filming && !excluded)return;
             window.Top=SystemParameters.WorkArea.Bottom-(filming?130:76);
             window.Show();
+            if(temporary) dismiss.Start();
         }
         internal void Selecting(bool value) {
             selecting=value;
+            if(value)dismiss.Stop();
             if(value && window.IsVisible) {
                 window.Hide();
                 // Wait one compositor frame so the meter is absent from the captured pixels.
@@ -91,6 +93,7 @@ namespace Korovai {
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int n,int value);
         internal void Start(Microphone mic) {
             dismiss.Stop();
+            temporary=false;
             window.Width=130;
             var rect=SystemParameters.WorkArea;
             window.Left=rect.Left+(rect.Width-window.Width)/2;
@@ -104,6 +107,8 @@ namespace Korovai {
             timer.Start();
         }
         internal void Wait(string label) {
+            dismiss.Stop();
+            temporary=false;
             timer.Stop(); source=null;
             window.Left+=(window.Width-216)/2;
             window.Width=216;
@@ -113,17 +118,23 @@ namespace Korovai {
             caption.Width=double.NaN;
             caption.Text=label;
         }
+        internal void Opening() {
+            Wait("Включаю микрофон…");
+            var area=SystemParameters.WorkArea;
+            window.Left=area.Left+(area.Width-window.Width)/2;
+            requested=true;
+            ShowIndicator();
+        }
         internal void Message(string label,bool persistentHint=false) {
-            dismiss.Stop();
-            dismiss.Interval=TimeSpan.FromSeconds(persistentHint?6:2.4);
             Wait(label);
+            temporary=true;
+            dismiss.Interval=TimeSpan.FromSeconds(persistentHint?6:2.4);
             var area=SystemParameters.WorkArea;
             window.Width=Math.Min(area.Width-10,Math.Max(240,label.Length*8+65));
             window.Left=area.Left+(area.Width-window.Width)/2;
             window.Top=area.Bottom-76;
             requested=true;
             ShowIndicator();
-            dismiss.Start();
         }
         internal void Hide() {requested=false;dismiss.Stop();timer.Stop(); window.Hide(); source=null;}
     }
@@ -172,6 +183,9 @@ namespace Korovai {
         string trigger;
         async void StartCue(Microphone capture) {
             if(exiting || !cue.Start(capture,mic))return;
+            tray.Icon=recording;
+            if(testingMic)panel.Preview(capture,"Говорите. Нажмите ещё раз для остановки.");
+            else indicator.Start(capture);
             if(RecordingCue.AllowTone(screen.Movie))Play(startTone);
             tray.Text=cue.Tooltip(trigger);
             await Task.Delay(110);
@@ -195,6 +209,7 @@ namespace Korovai {
         Task<Speech> loading;
         Microphone mic;
         bool busy, exiting;
+        string missedShortcut;
         IntPtr target, focus, settingsWindow;
         Task<Shortcut.Field> field;
         Drawing.Icon normal, recording;
@@ -472,7 +487,14 @@ namespace Korovai {
                 if(testingMic)panel.Preview(null,"Распознаю…");else indicator.Wait("Распознаю…");
                 return;
             }
-            if(busy) return;
+            if(busy) {
+                if(style==-2){panel.Status("Дождитесь завершения диктовки.");return;}
+                // Never start the microphone later, once the user may have stopped expecting it.
+                int key=style<0?settings.Mods*256+settings.Key:settings.StyleKey(style);
+                missedShortcut=Shortcut.Label(key/256,key%256);
+                indicator.Message("Ещё обрабатываю фразу. Новая запись не началась.",true);
+                return;
+            }
             if(loading==null || loading.IsFaulted) {Notify("Модель недоступна. Перезапустите приложение.");return;}
             busy=true;
             selection.StartVoice();
@@ -488,18 +510,17 @@ namespace Korovai {
             cancelled=false;
             var capture=mic=new Microphone{Device=testingMic?panel.CurrentDevice:settings.InputDevice};
             if(!selection.Selecting && !shortcut.EnableEscape())Notify("Esc занят другой программой. Чтобы завершить запись, нажмите сочетание ещё раз.");
-            tray.Icon=recording;
-            if(testingMic)panel.Preview(capture,"Говорите. Нажмите ещё раз для остановки.");
-            else indicator.Start(capture);
+            if(testingMic)panel.Preview(null,"Включаю микрофон…");
+            else indicator.Opening();
             string resultHint=null;
             bool persistentHint=false;
+            bool received=false;
             try {
                 var engineTask=loading;
                 string raw=await Task.Run(()=>{
                     // Queue the start of speech in memory if this is a cold launch.
                     var first=new System.Collections.Generic.List<float[]>();
                     Speech engine=null;
-                    bool received=false;
                     try {
                         capture.Record((pcm,n)=>{
                             if(cancelled)return;
@@ -531,7 +552,11 @@ namespace Korovai {
                     }
                 });
                 if(exiting || cancelled) return;
-                if(raw.Length==0) {resultHint="Речь не распознана. Повторите фразу.";return;}
+                if(raw.Length==0) {
+                    resultHint=received?"Речь не распознана. Повторите фразу.":"Запись не началась. Микрофон не передал звук.";
+                    persistentHint=true;
+                    return;
+                }
                 var lexicon=testingMic ? panel.CurrentLexicon() : new Lexicon(settings.Dictionary);
                 string text=lexicon.Replace(raw);
                 if(testingMic){resultHint=text;return;}
@@ -548,16 +573,16 @@ namespace Korovai {
                 bool inSettings=target==settingsWindow;
                 string message=await Shortcut.Insert(text,settings.Paste && !inSettings,target,focus,field,selection.PreserveClipboard);
                 persistentHint=message!=null && settings.Paste && !inSettings;
-                if(selection.PreserveClipboard && message!=null) {
+                if(Shortcut.NeedsTrayCopy(message,selection.PreserveClipboard)) {
                     pendingText=text;textExpiry.Stop();textExpiry.Start();
-                    message="Снимок в буфере. Текст можно скопировать из трея в течение 2 минут.";
+                    message="Речь распознана. В трее выберите «Скопировать текст диктовки» (2 мин).";
                     persistentHint=true;
                 } else if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
                 if(failure!=null) {Notify(failure+" Использован текст без правок ИИ."); if(message==null)message=failure;}
                 if(message!=null) resultHint=message;
             } catch(ArgumentException ex) {resultHint=ex.Message;}
-              catch(InvalidOperationException ex) {resultHint=ex.Message;persistentHint=true;}
-              catch { resultHint="Диктовка не завершена. Проверьте микрофон и буфер обмена."; }
+              catch(InvalidOperationException ex) {resultHint=(received?"":"Запись не началась. ")+ex.Message;persistentHint=true;}
+              catch { resultHint=received?"Диктовка не завершена. Проверьте микрофон и буфер обмена.":"Запись не началась. Проверьте микрофон.";persistentHint=true; }
             finally {
                 shortcut.DisableEscape();
                 if(cue.Stop() && !exiting)tray.Text=cue.Tooltip(trigger,RecordingCue.Time());
@@ -567,10 +592,12 @@ namespace Korovai {
                     tray.Icon=normal;
                     if(cancelled)resultHint=testingMic?"Запись отменена.":null;
                     if(testingMic)panel.Preview(null,resultHint??"Проверка завершена.");
-                    else if(resultHint==null) indicator.Hide();
+                    if(missedShortcut!=null && (testingMic || resultHint==null))
+                        indicator.Message("Новая запись не началась. Нажмите "+missedShortcut+" ещё раз.",true);
+                    else if(testingMic || resultHint==null) indicator.Hide();
                     else indicator.Message(resultHint,persistentHint);
                 }
-                testingMic=false;busy=false;
+                missedShortcut=null;testingMic=false;busy=false;
                 Announce();
             }
         }

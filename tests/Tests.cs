@@ -57,6 +57,11 @@ namespace Korovai {
                 "clipboard-free typing never synthesizes chat submission or tab navigation");
             Check(await Shortcut.Insert("текст",false,IntPtr.Zero,IntPtr.Zero,null,true)==Shortcut.OtherField,
                 "copy-only dictation leaves screenshot intact");
+            Check(Shortcut.NeedsTrayCopy(Shortcut.OtherField,true) &&
+                Shortcut.NeedsTrayCopy(Shortcut.ClipboardBusy,false) &&
+                Shortcut.NeedsTrayCopy(Shortcut.ClipboardChanged,false) &&
+                !Shortcut.NeedsTrayCopy(null,true) && !Shortcut.NeedsTrayCopy(Shortcut.OtherWindow,false),
+                "tray recovery for protected screenshot, locked or replaced clipboard only");
             var editor=new Shortcut.Field{Id=new[]{1,2}};
             var other=new Shortcut.Field{Id=new[]{1,3}};
             var pane=new Shortcut.Field{Id=new[]{1},Container=true};
@@ -85,6 +90,13 @@ namespace Korovai {
             Check(await Shortcut.CheckTarget(start,()=>null,()=>Task.FromResult(++reads==1?pane:editor))==null && reads==2,
                 "editor returns after transient UI Automation mismatch");
             int checks=0;
+            Check(await Shortcut.CheckTarget(start,()=>Shortcut.WindowObstacle(window,++checks<3?IntPtr.Zero:window),same,true)==null &&
+                checks==4,"screenshot close waits through missing foreground for original editor");
+            checks=0;
+            Check(await Shortcut.CheckTarget(start,()=>Shortcut.WindowObstacle(window,++checks==1?IntPtr.Zero:focus),same,true)==Shortcut.OtherWindow &&
+                checks==2 && Shortcut.WindowObstacle(IntPtr.Zero,IntPtr.Zero)==Shortcut.OtherWindow,
+                "screenshot recovery never follows another window or a missing target");
+            checks=0;
             Check(await Shortcut.CheckTarget(start,()=>++checks<3?Shortcut.OtherField:null,same)==null,
                 "native focus recovers after Alt menu");
             Check(await Shortcut.CheckTarget(start,()=>null,()=>Task.FromResult(other))==Shortcut.OtherField &&
@@ -476,13 +488,23 @@ namespace Korovai {
             for(int i=0;i<6;i++)indicator.Refresh();
             Check(bars.All(b=>b.Height<5),"meter returns to rest in 180 ms");
             var badge=(Window)typeof(Indicator).GetField("window",flags).GetValue(indicator);
+            var dismiss=(System.Windows.Threading.DispatcherTimer)typeof(Indicator).GetField("dismiss",flags).GetValue(indicator);
+            var ticks=(System.Windows.Threading.DispatcherTimer)typeof(Indicator).GetField("timer",flags).GetValue(indicator);
             indicator.Selecting(true);
+            indicator.Message("Запись не началась.",true);
+            Check(!badge.IsVisible && !dismiss.IsEnabled,"microphone error cannot expire behind the screenshot editor");
+            indicator.Opening();
+            Check(!badge.IsVisible && !ticks.IsEnabled && !dismiss.IsEnabled &&
+                meter.Visibility==Visibility.Collapsed && caption.Text=="Включаю микрофон…",
+                "microphone opening has no live timer or meter before audio arrives");
             indicator.Start(mic);
+            Check(ticks.IsEnabled && caption.Text=="00:00" && meter.Visibility==Visibility.Visible,
+                "first microphone buffer starts the voice timer and meter");
             Check(!badge.IsVisible && !mic.Stop.WaitOne(0),"screenshot hides recording HUD without stopping the microphone");
             indicator.Hide();indicator.Selecting(false);
             Check(!badge.IsVisible,"finished capture never revives cancelled voice HUD");
             var body=(Border)badge.Content;
-            foreach(string label in new[]{"Распознаю…","Редактирую…"}) {
+            foreach(string label in new[]{"Включаю микрофон…","Распознаю…","Редактирую…"}) {
                 indicator.Wait(label);
                 body.Measure(new System.Windows.Size(216,44));
                 body.Arrange(new Rect(0,0,216,44));
