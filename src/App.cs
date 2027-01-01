@@ -599,21 +599,25 @@ namespace Korovai {
                 if(settings.Paste && selection.WatchingPaste && target!=settingsWindow &&
                     Shortcut.SameEditor(target,focus))
                     selection.UsePastedImage(Shortcut.GetClipboardSequenceNumber(),target,focus);
+                bool copyOnly=selection.CopyOnlyAfterPaste();
                 indicator.Hide();
                 pendingText=null;textExpiry.Stop();
                 if(settings.KeepHistory)panel.Remember(text);
                 bool inSettings=target==settingsWindow;
-                bool paste=settings.Paste && !inSettings;
+                bool paste=settings.Paste && !inSettings && !copyOnly;
+                if(copyOnly)diagnosis.Mark(VoiceStep.PasteTargetLost);
                 if(paste)diagnosis.Mark(selection.PreserveClipboard?VoiceStep.Typing:VoiceStep.TextPaste);
                 string message=await Shortcut.Insert(text,paste,target,focus,field,selection.PreserveClipboard,selection.PastedImage);
                 diagnosis.Mark(VoiceDiagnostics.Delivery(message,paste));
-                persistentHint=message!=null && paste;
+                persistentHint=message!=null && (paste || copyOnly);
                 if(Shortcut.NeedsTrayCopy(message,selection.PreserveClipboard)) {
                     diagnosis.Mark(VoiceStep.TrayCopy);
                     pendingText=text;textExpiry.Stop();textExpiry.Start();
-                    message="Текст готов. В трее выберите «Скопировать последнюю диктовку».";
+                    message=(selection.PreserveClipboard?"В буфере снимок. ":"Текст не скопирован. ")+
+                        "В трее выберите «Скопировать последнюю диктовку».";
                     persistentHint=true;
-                } else if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
+                } else if(copyOnly)message=Shortcut.OtherField;
+                else if(inSettings && panel.Window.IsVisible) panel.Status("Текст скопирован. Вставьте его через Ctrl + V.");
                 if(failure!=null) {Notify(failure+" Использован текст без правок ИИ."); if(message==null)message=failure;}
                 if(message!=null) resultHint=message;
             } catch(Exception ex) {

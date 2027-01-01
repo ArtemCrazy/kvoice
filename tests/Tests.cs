@@ -70,7 +70,7 @@ namespace Korovai {
             var window=(IntPtr)1;
             var focus=(IntPtr)2;
             shots.StartVoice();shots.Begin();shots.Finish(true,42);
-            Check(shots.WatchingPaste && !shots.UsePastedImage(42,window,focus) && shots.PreserveClipboard,
+            Check(shots.WatchingPaste && !shots.UsePastedImage(42,window,focus) && !shots.CopyOnlyAfterPaste() && shots.PreserveClipboard,
                 "unconsumed screenshot still uses clipboard-free delivery");
             shots.PastePressed(42,window,focus);
             Check(!shots.UsePastedImage(43,window,focus) && !shots.UsePastedImage(42,focus,focus) &&
@@ -88,6 +88,24 @@ namespace Korovai {
             shots.PastePressed(45,window,focus);
             Check(shots.UsePastedImage(45,window,focus) && VoiceDiagnostics.Delivery(Shortcut.ClipboardChanged,true)==VoiceStep.ClipboardChanged,
                 "late paste during recognition is distinct from clipboard replacement");
+            Check(!shots.CopyOnlyAfterPaste(),"stable destination still gets normal paste");
+            shots.StartVoice();shots.Begin();shots.Finish(true,46);
+            shots.PastePressed(46,window,focus);
+            shots.PastePressed(46,focus,window); // same held key after attachment dialog took focus
+            Check(!shots.UsePastedImage(46,focus,window) && shots.CopyOnlyAfterPaste() &&
+                shots.PastedImage==46 && !shots.PreserveClipboard && shots.KeepVoiceTarget,
+                "image paste followed by window change copies text without typing into another window");
+            shots.StartVoice();shots.Begin();shots.Finish(true,47);
+            shots.PastePressed(47,IntPtr.Zero,IntPtr.Zero);
+            Check(!shots.UsePastedImage(47,window,focus) && shots.CopyOnlyAfterPaste() && shots.PastedImage==47,
+                "missing focus during Ctrl+V still allows clipboard-only delivery");
+            shots.StartVoice();shots.Begin();shots.Finish(true,48);
+            shots.PastePressed(49,window,focus);
+            Check(!shots.UsePastedImage(49,window,focus) && shots.CopyOnlyAfterPaste() && shots.PastedImage==48,
+                "copy fallback is bound to the original image sequence, never a newer clipboard");
+            shots.StartVoice();shots.Begin();shots.Finish(true,50);shots.PastePressed(50,window,focus);
+            shots.Begin();shots.Finish(true,51);
+            Check(!shots.CopyOnlyAfterPaste() && shots.PreserveClipboard,"new screenshot clears the old Ctrl+V intent");
             Check(Shortcut.Field.CanRecover(window,focus,window,IntPtr.Zero,start) &&
                 !Shortcut.Field.CanRecover(window,focus,focus,IntPtr.Zero,start) &&
                 !Shortcut.Field.CanRecover(window,focus,window,focus,start) &&
@@ -415,6 +433,39 @@ namespace Korovai {
                     "repeat registered shortcut copies one annotated selection");
             }
         }
+        // On the disposable Windows runner only. Never touch a developer's clipboard.
+        static void ImageClipboardTest() {
+            using(var image=new Bitmap(12,12))System.Windows.Forms.Clipboard.SetImage(image);
+            var seq=Shortcut.GetClipboardSequenceNumber();
+            var shots=new DictationSelection();
+            shots.StartVoice();shots.Begin();shots.Finish(true,seq);
+            shots.PastePressed(seq,(IntPtr)1,(IntPtr)2);
+            Check(!shots.UsePastedImage(seq,(IntPtr)3,(IntPtr)4) && shots.CopyOnlyAfterPaste(),
+                "attachment window forces clipboard-only delivery");
+            const string text="Текст после снимка";
+            for(int i=0;i<2;i++) {
+                if(i==1) {
+                    using(var image=new Bitmap(16,16))System.Windows.Forms.Clipboard.SetImage(image);
+                    seq=Shortcut.GetClipboardSequenceNumber();
+                    shots.StartVoice();shots.Begin();shots.Finish(true,seq);
+                    shots.PastePressed(seq,(IntPtr)1,(IntPtr)2);
+                    Check(shots.CopyOnlyAfterPaste(),"second image starts with its own clipboard sequence");
+                }
+                var copy=Shortcut.Insert(text,false,IntPtr.Zero,IntPtr.Zero,null,shots.PreserveClipboard,shots.PastedImage);
+                if(i==1)System.Windows.Forms.Clipboard.SetText("new copy");
+                var deadline=DateTime.UtcNow.AddSeconds(5);
+                while(!copy.IsCompleted && DateTime.UtcNow<deadline) {
+                    System.Windows.Forms.Application.DoEvents();
+                    System.Threading.Thread.Sleep(10);
+                }
+                Check(copy.IsCompleted,"clipboard delivery completed on the Windows dispatcher");
+                string message=copy.GetAwaiter().GetResult();
+                if(i==0)Check(message=="Текст скопирован" && System.Windows.Forms.Clipboard.GetText()==text &&
+                    !System.Windows.Forms.Clipboard.ContainsImage(),"Windows clipboard now contains the transcript instead of the screenshot");
+                else Check(message==Shortcut.ClipboardChanged && System.Windows.Forms.Clipboard.GetText()=="new copy",
+                    "new Windows clipboard contents survive a pending transcript");
+            }
+        }
         static void ScreenTests() {
             var folder=Path.Combine(".build","brush-"+Guid.NewGuid().ToString("N"));
             try {
@@ -665,6 +716,8 @@ namespace Korovai {
                     if(Environment.GetEnvironmentVariable("KVOICE_TEST_SNAP")=="1" ||
                        Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")
                         RepeatSnap(screenController,handle,combo.SnapKey,combo.Mods*256+combo.Key,duringSnap,fakeMic);
+                    if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" &&
+                        Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted")ImageClipboardTest();
                     SendMessage(handle,0x312,(IntPtr)combo.VideoKey,IntPtr.Zero);
                     Check(routed==Shortcut.Video,"screen recording shortcut");
                     combo.VideoKey=combo.SnapKey;

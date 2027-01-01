@@ -14,19 +14,24 @@ namespace Korovai {
         internal bool KeepVoiceTarget {get;private set;}
         internal bool PreserveClipboard {get;private set;}
         uint imageSequence;
+        bool pasteSeen;
         IntPtr pasteWindow,pasteFocus;
         internal uint PastedImage {get;private set;}
         internal bool WatchingPaste {get{return PreserveClipboard && !Selecting && imageSequence!=0;}}
         void ResetPaste(uint sequence) {
             imageSequence=sequence;
+            pasteSeen=false;
             pasteWindow=pasteFocus=IntPtr.Zero;
             PastedImage=0;
         }
-        // A paste command is only a hint. Do not retarget the dictation or
-        // replace a newer clipboard item if the user switches windows.
+        // Ctrl+V can open an attachment editor, replacing both native handles.
+        // Remember the request separately from permission to type in a field.
         internal void PastePressed(uint sequence,IntPtr window,IntPtr focus) {
-            if(!WatchingPaste || sequence!=imageSequence || window==IntPtr.Zero || focus==IntPtr.Zero)return;
-            pasteWindow=window;pasteFocus=focus;
+            if(!WatchingPaste || pasteSeen)return;
+            pasteSeen=true;
+            if(sequence==imageSequence && window!=IntPtr.Zero && focus!=IntPtr.Zero) {
+                pasteWindow=window;pasteFocus=focus;
+            }
         }
         internal bool UsePastedImage(uint sequence,IntPtr window,IntPtr focus) {
             if(!WatchingPaste || sequence!=imageSequence || window==IntPtr.Zero ||
@@ -34,6 +39,14 @@ namespace Korovai {
             PastedImage=sequence;
             PreserveClipboard=false;
             KeepVoiceTarget=false;
+            return true;
+        }
+        internal bool CopyOnlyAfterPaste() {
+            if(!WatchingPaste || !pasteSeen)return false;
+            // No verified destination. Only replace this particular screenshot,
+            // never paste into the new window or go back to the old one.
+            PastedImage=imageSequence;
+            PreserveClipboard=false;
             return true;
         }
         internal static bool CanOpen(bool busy,bool recording,bool preview) {

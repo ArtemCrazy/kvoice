@@ -11,7 +11,7 @@ namespace Korovai {
         Start,Busy,ModelUnavailable,RecentImage,Image,ImagePaste,Stop,Esc,
         Audio,NoAudio,NoSpeech,Recognized,Editing,Typing,TextPaste,
         Sent,CopyOnly,WindowChanged,FieldChanged,ClipboardBusy,ClipboardChanged,
-        ModifiersHeld,Blocked,TrayCopy,Preview,Failed
+        ModifiersHeld,Blocked,TrayCopy,Preview,Failed,PasteTargetLost
     }
     internal sealed class VoiceDiagnostics {
         readonly string file;
