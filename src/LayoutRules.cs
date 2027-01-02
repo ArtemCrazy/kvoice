@@ -71,6 +71,12 @@ namespace Korovai {
         internal static bool EndsInSpace(string text) {
             return !string.IsNullOrEmpty(text) && (text[text.Length-1]==' ' || text[text.Length-1]=='\u00a0');
         }
+        static bool AfterRussianWord(string text,int start) {
+            while(start>0 && (text[start-1]==' ' || text[start-1]=='\u00a0' || text[start-1]==','))start--;
+            if(start==0)return false;
+            char c=char.ToLowerInvariant(text[start-1]);
+            return (c>='а' && c<='я') || c=='ё';
+        }
         internal static string Plan(string text,bool selection,bool auto,string exceptions,out int length,out bool russian) {
             bool switchLanguage;
             return Plan(text,selection,auto,false,false,exceptions,null,null,out length,out russian,out switchLanguage);
@@ -106,11 +112,23 @@ namespace Korovai {
             string next=Convert(word,out russian);
             if(next==null)return null;
             if(auto) {
-                if(word.Length<(live?4:2) || (live && word.Length>8))return null;
-                for(int i=0;i<word.Length;i++)
-                    if(!char.IsLetter(word[i]) || (i>0 && char.IsUpper(word[i])))return null;
+                // Prefer actual punctuation. Only restore a final ю, б or ж
+                // when the shorter spelling is not an eligible correction.
                 int id;
-                if((LayoutDictionary.Lookup(next,out id)&(live?4:2))==0 ||
+                if(russian && !live && end<text.Length && ".,;".IndexOf(text[end])>=0 &&
+                    (LayoutDictionary.Lookup(word,out id)&1)==0 && (LayoutDictionary.Lookup(next,out id)&(2|8))==0) {
+                    string full=next+ru[en.IndexOf(text[end])];
+                    if((LayoutDictionary.Lookup(full,out id)&2)!=0) {
+                        next=full;word+=text[end++];
+                    }
+                }
+                if(word.Length<2 || (live && word.Length>8))return null;
+                for(int i=0;i<word.Length;i++)
+                    if(!char.IsLetter(next[i]) || (i>0 && char.IsUpper(word[i])))return null;
+                int flags=LayoutDictionary.Lookup(next,out id);
+                bool allowed=LayoutDictionary.ShortLive(next) || (live ? (flags&4)!=0
+                    : (flags&2)!=0 || ((flags&8)!=0 && AfterRussianWord(text,start)));
+                if(!allowed ||
                     (LayoutDictionary.Lookup(word,out id)&1)!=0 || Listed(exceptions,word) || Listed(exceptions,next) ||
                     (learned!=null && learned.Suppress(next)))return null;
                 if(live) {

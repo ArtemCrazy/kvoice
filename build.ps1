@@ -24,6 +24,7 @@ foreach($r in $refs) { $flags += "/reference:$fx\$r" }
 $flags += '/resource:licenses\Rust-MIT.txt,Rust-MIT.txt'
 $flags += '/resource:update.cer,update.cer'
 $flags += '/resource:models\layout.txt,layout.txt'
+$flags += '/resource:models\layout-short.txt,layout-short.txt'
 $flags += '/resource:models\layout.lex.gz,layout.lex.gz','/resource:licenses\FrequencyWords.txt,FrequencyWords.txt'
 $flags += '/resource:sounds\start.wav,start.wav','/resource:sounds\stop.wav,stop.wav'
 $flags += 'src\*.cs'

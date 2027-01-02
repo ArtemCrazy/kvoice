@@ -8,6 +8,16 @@ using System.Text;
 namespace Korovai {
     // Sorted UTF-8 rows, each ending in one flag digit and LF. Keep just the byte array.
     internal static class LayoutDictionary {
+        // Supplemental rows: on space, only after a Russian word, and safe early matches.
+        // Keep learned IDs independent of row order and of compressed lexicon offsets.
+        static readonly string[][] shortWords=LoadShortWords();
+        static string[][] LoadShortWords() {
+            using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("layout-short.txt")))
+                return new[]{reader.ReadLine().Split(' '),reader.ReadLine().Split(' '),reader.ReadLine().Split(' ')};
+        }
+        internal static bool ShortLive(string word) {
+            return word.Length<=3 && Array.IndexOf(shortWords[2],word.ToLowerInvariant())>=0;
+        }
         static readonly byte[] data=Load();
         static byte[] Load() {
             using(var resource=Assembly.GetExecutingAssembly().GetManifestResourceStream("layout.lex.gz"))
@@ -17,10 +27,14 @@ namespace Korovai {
             }
         }
         internal static int Lookup(string word,out int id) {
-            // An extra entry must not shift the byte offsets already saved by LayoutLearning.
-            // Word + after-space only. Never change the start of a longer Latin word.
-            if(string.Equals(word,"ты",StringComparison.OrdinalIgnoreCase)){id=int.MaxValue;return 3;}
-            var key=Encoding.UTF8.GetBytes(word.ToLowerInvariant());
+            string lower=word.ToLowerInvariant();
+            if(lower.Length==2) {
+                for(int row=0;row<2;row++)if(Array.IndexOf(shortWords[row],lower)>=0) {
+                    id=lower=="ты"?int.MaxValue:0x40000000 | (lower[0]<<16) | lower[1];
+                    return row==0?3:9;
+                }
+            }
+            var key=Encoding.UTF8.GetBytes(lower);
             int lo=0,hi=data.Length;
             while(lo<hi) {
                 int row=lo+(hi-lo)/2;

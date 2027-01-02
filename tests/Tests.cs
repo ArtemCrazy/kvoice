@@ -250,6 +250,29 @@ namespace Korovai {
                 LayoutRules.Plan("ты ",false,false,"",out length,out russian)=="ns ","short word reversal and learned ID survive Qt spaces");
             Check(LayoutRules.Plan("gjxtve",false,true,true,false,"",null,null,out length,out russian,out language)=="почему" && russian,
                 "longer Russian word already converts during typing");
+            foreach(string example in new[]{"lf=да","Lf=Да","ytn=нет","rfr=как","xnj=что","eue=угу"}) {
+                string[] pair=example.Split('=');
+                Check(LayoutRules.Plan(pair[0],false,true,true,false,"",null,null,out length,out russian,out language)==pair[1] &&
+                    russian && language && length==pair[0].Length,"live chat reply "+pair[0]);
+            }
+            foreach(string example in new[]{"Lf!=Да!","lf=да","yt=не","ds=вы",";t=же",",s=бы","j,=об","e;=уж","b[=их",
+                "[jhjij=хорошо","'nj=это","e;t=уже","cgfcb,j=спасибо","dc`=всё","nt,z=тебя",
+                "pyf.=знаю","levf.=думаю","lf.=да.","ghbdtn,=привет,"}) {
+                string[] pair=example.Split('=');
+                Check(LayoutRules.Plan(pair[0]+" ",false,true,"",out length,out russian)==pair[1]+" " && russian,
+                    "chat word after space "+pair[0]);
+            }
+            Check(LayoutRules.Plan("А vs ",false,true,"",out length,out russian)=="мы " && length==3 &&
+                LayoutRules.Plan("Надо kb ",false,true,"",out length,out russian)=="ли " &&
+                LayoutRules.Plan("Windows vs ",false,true,"",out length,out russian)==null,"Russian context for ambiguous short words");
+            Check(LayoutRules.Plan("lf",false,true,true,false,"да",null,null,out length,out russian,out language)==null &&
+                LayoutRules.Plan("lf",false,true,true,false,"",LayoutRules.Snippets("lfx = test"),null,out length,out russian,out language)==null &&
+                LayoutRules.Plan("lf",true,true,true,false,"",null,null,out length,out russian,out language)==null,
+                "short live correction respects exclusions, snippet prefixes and selection");
+            foreach(string example in new[]{"LF ","lF ","OK ","ok ","da ","vs ","nslookup ","go ","lf.com ","hello@example.com ","https://lf ","lf123 "})
+                Check(LayoutRules.Plan(example,false,true,"",out length,out russian)==null,"preserve English or structured text "+example);
+            Check(LayoutDictionary.Id("ты")==int.MaxValue && LayoutDictionary.Id("да")!=LayoutDictionary.Id("ты") &&
+                LayoutDictionary.Matches(LayoutDictionary.Id("да"),"Да"),"stable learned IDs for short replies");
             var shortcuts=LayoutRules.Snippets("дд = Добрый день!\nmeet = Встреча в 10:00");
             Check(LayoutRules.Plan("ДД ",false,true,false,false,"",shortcuts,null,out length,out russian,out language)=="Добрый день! " && !language,"expand snippet without changing language");
             Check(LayoutRules.Plan("ДД ",false,true,true,false,"",shortcuts,null,out length,out russian,out language)==null,

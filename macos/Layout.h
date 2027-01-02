@@ -21,11 +21,12 @@ static NSString *planLayout(NSString *text,BOOL selection,LayoutMode mode,NSDict
         NSString *data=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
         table=[[data stringByReplacingOccurrencesOfString:@"\r" withString:@""] componentsSeparatedByString:@"\n"];
     }
-    if(table.count<2 || !text.length || text.length>4096 || (automatic && (selection || live==[text hasSuffix:@" "])))return nil;
+    BOOL boundary=[text hasSuffix:@" "] || [text hasSuffix:@"\u00a0"];
+    if(table.count<2 || !text.length || text.length>4096 || (automatic && (selection || live==boundary)))return nil;
     NSUInteger end=text.length,start=0;
     NSCharacterSet *space=[NSCharacterSet whitespaceAndNewlineCharacterSet];
     if(!selection) {
-        while(end && ([text characterAtIndex:end-1]==' ' || [text characterAtIndex:end-1]=='\t'))end--;
+        while(end && ([text characterAtIndex:end-1]==' ' || [text characterAtIndex:end-1]=='\t' || [text characterAtIndex:end-1]==0xa0))end--;
         start=end;
         while(start && ![space characterIsMember:[text characterAtIndex:start-1]])start--;
         if(start==end || end-start>48 || (!start && text.length>=64))return nil;
@@ -38,13 +39,13 @@ static NSString *planLayout(NSString *text,BOOL selection,LayoutMode mode,NSDict
     if(!live && !selection && [@".,!?:;" rangeOfString:[word substringFromIndex:word.length-1]].location!=NSNotFound) {
         word=[word substringToIndex:word.length-1];end--;
     }
-    if(live && (word.length<4 || word.length>8))return nil;
+    if(live && (word.length<2 || word.length>8))return nil;
     NSCharacterSet *upper=[NSCharacterSet uppercaseLetterCharacterSet];
     NSCharacterSet *alpha=[NSCharacterSet letterCharacterSet];
     int balance=0;
     for(NSUInteger i=0;i<word.length;i++) {
         unichar c=[word characterAtIndex:i];
-        if(automatic && (![alpha characterIsMember:c] || (i && [upper characterIsMember:c])))return nil;
+        if(automatic && i && [upper characterIsMember:c])return nil;
         if((c>='a' && c<='z') || (c>='A' && c<='Z'))balance++;
         if((c>=0x410 && c<=0x44f) || c==0x401 || c==0x451)balance--;
     }
@@ -62,7 +63,29 @@ static NSString *planLayout(NSString *text,BOOL selection,LayoutMode mode,NSDict
         }
         [output appendString:key];
     }
-    if(automatic && (word.length<2 || (layoutFlags(word,NULL)&1) || !(layoutFlags(output,NULL)&(live?4:2)) ||
+    if(automatic) {
+        if(*ru && !live && end<text.length && !(layoutFlags(word,NULL)&1) && !(layoutFlags(output,NULL)&(2|8))) {
+            NSString *last=[text substringWithRange:NSMakeRange(end,1)];
+            NSRange key=[from rangeOfString:last];
+            if(key.location!=NSNotFound && [@".,;" rangeOfString:last].location!=NSNotFound) {
+                NSString *full=[output stringByAppendingString:[to substringWithRange:key]];
+                if(layoutFlags(full,NULL)&2) {
+                    [output setString:full];word=[word stringByAppendingString:last];end++;
+                }
+            }
+        }
+        if([output rangeOfCharacterFromSet:alpha.invertedSet].location!=NSNotFound)return nil;
+        int flags=layoutFlags(output,NULL);
+        BOOL allowed=shortLayoutWord(output,2) || (flags&(live?4:2));
+        if(!live && (flags&8)) {
+            NSUInteger previous=start;
+            while(previous && ([space characterIsMember:[text characterAtIndex:previous-1]] || [text characterAtIndex:previous-1]==','))previous--;
+            unichar c=previous?[text characterAtIndex:previous-1]:0;
+            allowed=(c>=0x410 && c<=0x44f) || c==0x401 || c==0x451;
+        }
+        if(!allowed)return nil;
+    }
+    if(automatic && (word.length<2 || (layoutFlags(word,NULL)&1) ||
         layoutListed(exceptions,word,NO) || layoutListed(exceptions,output,NO) ||
         ([config[@"layoutLearn"] boolValue] && layoutSuppressed(output))))return nil;
     if(live) {
@@ -80,6 +103,14 @@ static NSString *layoutPlan(NSString *text,BOOL selection,BOOL automatic,NSStrin
 }
 static BOOL testLayout(void) {
     NSUInteger n;BOOL ru,change;
+    if(![planLayout(@"lf",NO,LayoutLive,@{},&n,&ru,&change) isEqualToString:@"да"] || !change || !ru ||
+       ![layoutPlan(@"Lf! ",NO,YES,@"",&n,&ru) isEqualToString:@"Да! "] ||
+       ![layoutPlan(@"А vs ",NO,YES,@"",&n,&ru) isEqualToString:@"мы "] ||
+       ![layoutPlan(@"[jhjij ",NO,YES,@"",&n,&ru) isEqualToString:@"хорошо "] ||
+       ![layoutPlan(@"e;t ",NO,YES,@"",&n,&ru) isEqualToString:@"уже "] ||
+       ![layoutPlan(@"pyf. ",NO,YES,@"",&n,&ru) isEqualToString:@"знаю "] ||
+       ![layoutPlan(@"lf. ",NO,YES,@"",&n,&ru) isEqualToString:@"да. "] ||
+       layoutPlan(@"LF ",NO,YES,@"",&n,&ru) || layoutPlan(@"lf ",NO,YES,@"да",&n,&ru))return NO;
     if(![layoutPlan(@"ns ",NO,YES,@"",&n,&ru) isEqualToString:@"ты "] || !ru || n!=3 ||
        ![layoutPlan(@"Ns? ",NO,YES,@"",&n,&ru) isEqualToString:@"Ты? "] ||
        planLayout(@"ns",NO,LayoutLive,@{},&n,&ru,&change) || layoutPlan(@"NS ",NO,YES,@"",&n,&ru) ||

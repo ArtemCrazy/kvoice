@@ -1,11 +1,29 @@
 #include <zlib.h>
 
+static BOOL shortLayoutWord(NSString *word,NSUInteger row) {
+    if(word.length>3)return NO;
+    static NSArray *rows;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSString *path=[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"layout-short.txt"];
+        NSString *data=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+        NSMutableArray *sets=[NSMutableArray array];
+        for(NSString *line in [[data stringByReplacingOccurrencesOfString:@"\r" withString:@""] componentsSeparatedByString:@"\n"])
+            [sets addObject:[NSSet setWithArray:[line componentsSeparatedByString:@" "]]];
+        rows=[sets copy];
+    });
+    return row<rows.count && [rows[row] containsObject:word.lowercaseString];
+}
+
 // The dictionary and its flags are identical to the Windows build.
 static int layoutFlags(NSString *word,NSInteger *identifier) {
-    // Match Windows without shifting the stored offsets of learned exceptions.
-    if([word.lowercaseString isEqualToString:@"ты"]) {
-        if(identifier)*identifier=2147483647;
-        return 3; // known word, after space only
+    if(word.length==2) {
+        NSString *key=word.lowercaseString;
+        for(NSUInteger row=0;row<2;row++)if(shortLayoutWord(key,row)) {
+            if(identifier)*identifier=[key isEqualToString:@"ты"]?2147483647:
+                (0x40000000 | ([key characterAtIndex:0]<<16) | [key characterAtIndex:1]);
+            return row==0?3:9;
+        }
     }
     static NSData *index;
     if(!index) {
